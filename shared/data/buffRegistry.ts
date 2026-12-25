@@ -46,6 +46,17 @@ export function createBuffCondition(
 export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
   // ============= BUFF SPELLS =============
   
+  beacon_of_hope: {
+    id: 'beacon_of_hope',
+    name: 'Beacon of Hope',
+    icon: '☀️',
+    isDebuff: false,
+    defaultDuration: 10,
+    concentration: true,
+    effects: {},
+    description: 'Advantage on Wisdom and death saves. Healing restores the maximum possible HP.',
+  },
+
   bless: {
     id: 'bless',
     name: 'Bless',
@@ -537,6 +548,11 @@ export const BUFF_REGISTRY: Record<string, BuffDefinition> = {
     },
     description: '+5 bonus to AC until the start of your next turn, including against the triggering attack.',
   },
+  see_invisibility: {
+    id:"see_invisibility",name:"See Invisibility",icon:"👁",isDebuff:false,
+    defaultDuration:600,concentration:false,effects:{},
+    description:"Invisible targets can be seen when otherwise visible."
+  },
   invisibility: {
     id: 'invisibility',
     name: 'Invisibility',
@@ -755,6 +771,7 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   
   // 1st Level
   'bless': 'bless',
+  'beacon of hope': 'beacon_of_hope',
   'shield of faith': 'shield_of_faith',
   'protection from evil and good': 'protection_from_evil',
   'heroism': 'heroism',
@@ -779,11 +796,13 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   'protection from poison': 'protection_from_poison',
   'mirror image': 'mirror_image',
   'blur': 'blur',
+  'see invisibility': 'see_invisibility',
   'invisibility': 'invisibility',
   'pass without trace': 'pass_without_trace',
   'enlarge/reduce': 'enlarge',
   'enlarge': 'enlarge',
   'reduce': 'reduce',
+  'hold monster': 'hold_person',
   'hold person': 'hold_person',
   'blindness': 'blindness',
   'blindness/deafness': 'blindness',

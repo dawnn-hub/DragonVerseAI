@@ -1,3 +1,5 @@
+import {lifeSpellSource,withLifeSpells} from "@shared/rulesEngine/lifeSpells";
+import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
 import { 
   Wand2, 
@@ -64,6 +66,7 @@ interface ConsumableItem {
 }
 
 interface SpellPanelProps {
+  innAreas?:boolean;
   isOpen: boolean;
   onClose: () => void;
   character: Character;
@@ -119,14 +122,17 @@ function getSpellDetails(spellName: string) {
   return getSpellEffect(spellName);
 }
 
-function requiresTarget(spellName: string): boolean {
+function requiresTarget(spellName: string,innAreas=false): boolean {
+  if(innAreas&&innGroundAim(spellName))return false;
   const details = getSpellDetails(spellName);
   if (!details) return true;
+  if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
   return details.targetType === 'creature' || details.targetType === 'area';
 }
 
-export function SpellPanel({ 
+export function SpellPanel({
+  innAreas,
   isOpen, 
   onClose, 
   character, 
@@ -159,8 +165,9 @@ export function SpellPanel({
   };
   
   const cantrips = (spellsData?.cantripsKnown || []).map(s => extractSpellName(s));
-  const preparedSpells = spellsData?.prepared?.length ? spellsData.prepared : (spellsData?.known || []).map(s => extractSpellName(s));
+  const selectedSpells = spellsData?.prepared?.length ? spellsData.prepared.map(extractSpellName) : (spellsData?.known || []).map(s => extractSpellName(s));
   
+  const preparedSpells = innAreas ? withLifeSpells(character,selectedSpells,"2014") : selectedSpells;
   // Fallback: Calculate spell slots from class/level if character.spells.slotsMax is empty
   const calculatedSlots = getSpellSlots(character.class?.toLowerCase() || '', character.level || 1);
   const calculatedSlotsMax: Record<string, number> = {};
@@ -213,7 +220,7 @@ export function SpellPanel({
       if (used >= max) return;
     }
     
-    if (requiresTarget(spell.name) && !selectedTargetId && spell.level > 0) {
+    if (requiresTarget(spell.name,innAreas) && !selectedTargetId && spell.level > 0) {
       return;
     }
     
@@ -277,7 +284,7 @@ export function SpellPanel({
       {!selectedTargetId && (
         <div className="px-4 py-2 bg-amber-900/40 border-b border-amber-700/40 flex items-center gap-2">
           <AlertCircle className="w-4 h-4 text-amber-400" />
-          <span className="text-amber-300 text-xs">Healing and buffs default to you. Select an enemy to aim offensive spells.</span>
+          <span className="text-amber-300 text-xs">Healing defaults to you. Select an enemy for attacks or choose a hex for persistent spells.</span>
         </div>
       )}
       
@@ -327,10 +334,10 @@ export function SpellPanel({
                         const school = spell.school || getSpellSchool(spell.name);
                         const SchoolIcon = SCHOOL_ICONS[school] || Wand2;
                         const colorClass = SCHOOL_COLORS[school] || 'text-purple-400 bg-purple-900/30';
-                        const needsTarget = requiresTarget(spell.name);
+                        const needsTarget = requiresTarget(spell.name,innAreas);
                         const canCast = tierFor(level) !== undefined;
                         const hasValidTarget = !needsTarget || selectedTargetId;
-                        const isReaction=spell.name.trim().toLowerCase()==="shield";
+                        const isReaction=/^(shield|counterspell|hellish rebuke)$/i.test(spell.name.trim().replace(/[-_]/g," "));
                         const isDisabled = isReaction || !canCast || (level > 0 && needsTarget && !hasValidTarget);
                         
                         return (
@@ -350,11 +357,12 @@ export function SpellPanel({
                             </div>
                             <span className="text-amber-100 font-serif text-sm flex-1 text-left">
                               {formatSpellName(spell.name)}{isReaction?" · Reaction":""}
+                              {innAreas&&lifeSpellSource(character,spell.name,"2014")?" · Life Domain":""}
                             </span>
                             {spell.concentration && (
                               <span title="Concentration"><CircleDot className="w-3 h-3 text-purple-400" /></span>
                             )}
-                            {needsTarget && !selectedTargetId && level > 0 && (
+                            {!isReaction && needsTarget && !selectedTargetId && level > 0 && (
                               <span title="Requires target"><Target className="w-3 h-3 text-amber-400" /></span>
                             )}
                             {!canCast && <span title="No slots"><Lock className="w-3 h-3 text-red-400" /></span>}

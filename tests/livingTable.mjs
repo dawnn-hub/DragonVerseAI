@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import {modelOpacity,treeModel} from "../client/src/lib/livingTable.ts";
+const party=[{x:0,y:0},{x:100,y:30}];
+assert.equal(modelOpacity(0,-16,72,90,party),1);
+assert.equal(modelOpacity(64,16,72,90,party),1);
+assert.equal(modelOpacity(0,98,72,90,party),1);
+assert.ok(modelOpacity(100,46,72,90,party)<.5);
+assert.ok(modelOpacity(38,16,72,90,party)>modelOpacity(0,16,72,90,party));
+assert.equal(treeModel("tree_dead",1,2).frame,2);
+assert.equal(treeModel("tree_pine",1,2).frame,1);
+const trees=Array.from({length:50},(_,q)=>treeModel("tree_oak",q,-2));
+assert.deepEqual(trees[2],treeModel("tree_oak",2,-2));
+assert.equal(new Set(trees.map(t=>t.frame)).size,2);
+console.log("Stable miniature variants and projected party visibility passed");

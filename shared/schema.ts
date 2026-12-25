@@ -180,6 +180,9 @@ export const backgroundDetailsSchema = z.object({
 export const classFeaturesSchema = z.object({
   selectedOptions: z.record(z.string(), z.string()).optional(),
   fightingStyle: z.string().optional(),
+  classLevels: z.record(z.string(),z.number().int().min(1).max(20)).optional(),
+  subclasses: z.record(z.string(),z.string()).optional(),
+  feats: z.array(z.string()).optional(),
   metamagic: z.array(z.string()).optional(),
   invocations: z.array(z.string()).optional(),
   maneuvers: z.array(z.string()).optional(),
@@ -1845,6 +1848,7 @@ export const RACE_DARKVISION: Record<string, number> = {
   'kobold': 60,
   'orc': 60,
   'yuan-ti': 60,
+  'yuan-ti-pureblood': 60,
   // Races with 120 ft superior darkvision
   'drow': 120,
   'dark-elf': 120,
@@ -2721,6 +2725,16 @@ export const RACIAL_TRAITS: Record<string, RacialTrait> = {
     skillProficiencies: ['survival'],
   },
   
+  hadozee: {
+    name:"Hadozee",description:"Gliding climbers with dexterous feet.",climbSpeed:30,
+    specialFeatures:[
+      {name:"Dexterous Feet",description:"Handle objects with your feet as a bonus action."},
+      {name:"Glide",description:"Move horizontally while falling."},
+      {name:"Hadozee Resilience",description:"Spend a reaction to reduce damage by 1d6 plus proficiency.",
+        usesPerRest:"longRest",usesCount:"proficiency"}
+    ]
+  },
+  gith: {name:"Gith",description:"Select Githyanki or Githzerai for specific psionic traits.",abilityScores:{int:1}},
   // GITH
   'githyanki': {
     name: 'Githyanki',
@@ -3020,7 +3034,7 @@ export function getRacialTraits(raceName: string): RacialTrait | null {
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9-]/g, '');
   
-  return RACIAL_TRAITS[normalizedRace] || null;
+  return RACIAL_TRAITS[normalizedRace==="yuan-ti-pureblood"?"yuan-ti":normalizedRace] || null;
 }
 
 // Ability score bonuses from racial traits
@@ -3555,3 +3569,22 @@ export const battleCommands=pgTable("battle_commands",{
   result:jsonb("result").notNull(),
   created:timestamp("created",{withTimezone:true}).notNull().defaultNow(),
 },t=>[index("battle_history").on(t.battleId,t.revision)]);
+
+// Inn-only resource ledger. A character row lock serializes rests with battle commands.
+export const innRecovery=pgTable("inn_recovery",{
+  characterId:varchar("character_id").primaryKey().references(()=>characters.id,{onDelete:"cascade"}),
+  resources:jsonb("resources").$type<NonNullable<import("./rulesEngine/battle").Battle["resources"]>>().notNull(),
+  clock:jsonb("clock").$type<import("./expedition").RestClock>().notNull().default({}),
+  vitals:jsonb("vitals").$type<import("./expedition").InnVitals>(),
+  lastRequest:varchar("last_request"),
+  lastLong:boolean("last_long"),
+  activeBattle:varchar("active_battle"),
+});
+
+// Keep only the request fingerprint here. A late retry must never reapply
+// elapsed time or restore a hero's old pool after a later rest or encounter.
+export const innRestRequests=pgTable("inn_rest_requests",{
+  key:text("key").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  fingerprint:text("fingerprint").notNull(),
+});

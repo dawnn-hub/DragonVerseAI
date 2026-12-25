@@ -94,3 +94,46 @@ for(const edition of ["2014","2024"]){
   assert.equal(!!nextCast(edition,action,true,0),edition==="2024");
 }
 console.log("Reaction eligibility, Shield slots and turn spell limits passed");
+
+// The Inn passes shared status records through shallow condition list views.
+const mark=(id,duration,source="caster")=>({id,duration,name:id,source});
+for(const [key,side,mode,duration] of [["guiding_bolt","defender","high",2],["vicious_mockery","attacker","low",-1]]){
+  const records=[mark(key,duration),mark(key,duration,"second"),mark("unknown",3)];
+  const input={...base,[side]:[...records]};
+  const first=fixed([1,2,18]);
+  const miss=first.attack(input);
+  assert.equal(miss.mode,mode);
+  assert.equal(miss.hit,false);
+  assert.deepEqual(records.map(s=>s.duration),[0,0,3]);
+  assert.equal(first.attack(input).mode,"sum");
+  assert.deepEqual(tick(records),[mark("unknown",2)]);
+  const modern=[mark(key,duration)];
+  assert.equal(fixed([7],{edition:"2024"}).attack({...base,[side]:modern}).mode,"sum");
+  assert.equal(modern[0].duration,duration);
+}
+{
+  const actor=[mark("vicious_mockery",-2)],foe=[mark("guiding_bolt",1)];
+  const r=fixed([10,10,10]);
+  r.save("Other effect","wis",0,8,actor);
+  r.attack({...base,attacker:foe,defender:actor});
+  assert.deepEqual([actor[0].duration,foe[0].duration],[-2,1]);
+  assert.throws(()=>fixed([21]).attack({...base,attacker:actor,defender:foe}),/Invalid die/);
+  assert.deepEqual([actor[0].duration,foe[0].duration],[-2,1]);
+  const result=r.attack({...base,attacker:actor,defender:foe});
+  assert.equal(result.mode,"sum");
+  assert.match(r.events.filter(e=>e.kind==="roll").at(-1).name,/Guiding Bolt.*Vicious Mockery.*cancelled/);
+  assert.deepEqual([actor[0].duration,foe[0].duration],[0,0]);
+}
+{
+  const marks=[mark("guiding_bolt",2)];
+  const result=fixed([8,18]).attack({...base,defender:marks,castShield:()=>{
+    assert.equal(marks[0].duration,0);
+    return true;
+  }});
+  assert.equal(result.reaction,"shield");
+  assert.equal(result.hit,false);
+  const elusive=[mark("guiding_bolt",2)];
+  assert.equal(fixed([17]).attack({...base,defender:elusive,elusive:true}).mode,"sum");
+  assert.equal(elusive[0].duration,0);
+}
+console.log("Guiding Bolt and Vicious Mockery spend one roll, including misses and cancellation");

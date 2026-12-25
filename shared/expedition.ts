@@ -1,7 +1,55 @@
 import type {Character, EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
-export type RestClock={elapsedHours?:number;lastLongEnd?:number};
+export type AllyVitals={
+  revival?:{savedAt:number;until:number};
+  hp:number;spent:number;used:Record<string,number>;wind:boolean;
+  fallen?:import("./combat").DeathSaveState;wakeHours?:number;
+};
+export type OngoingSpell={
+  id:"guidance"|"resistance_cantrip"|"armor_of_agathys"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison";
+  until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
+};
+export type TravelPack={
+  beast:string;mighty?:boolean;tier:number;until:number;savedAt:number;order:"auto"|"defend";
+  members:{id:string;currentHp:number;temporaryHp:number;drain?:number;order?:"auto"|"defend";clawTurns?:number;
+    conditions:import("./rulesEngine/battle").Frame["conditions"]}[];
+};
+export type TravelZone={
+  name:string;tier:number;dc:number;savedAt:number;until:number;
+  quest:string;zone:string;salt:string;levels:number[];center:{q:number;r:number};
+  wall?:import("./rulesEngine/battle").ForceWall;
+  exempt?:string[];damageType?:"radiant"|"necrotic";aware?:string[];
+  webCells?:{q:number;r:number;burnUntil?:number}[];
+};
+export type TravelWeapon=Pick<TravelZone,"tier"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
+  position:{q:number;r:number};source:string
+};
+export type TravelGuardian=Pick<TravelZone,"tier"|"dc"|"savedAt"|"until"|"quest"|"zone"|"salt"|"levels">&{
+  id:string;cells:{q:number;r:number}[];dealt:number
+};
+export type InnVitals={
+  mountRecovery?:Record<string,{venomUntil?:number;wakeAt?:number}>;
+  // Absolute game-time expiries for the hero and permanent recruits.
+  venom?:Record<string,number>;
+  // Server-owned Life Drain reductions for the hero and recruits.
+  drain?:Record<string,number>;
+  guardianEffects?:TravelGuardian[];
+  weaponEffect?:TravelWeapon;
+  zoneEffect?:TravelZone;
+  pack?:TravelPack;
+  ongoing?:OngoingSpell[];
+  allies?:Record<string,AllyVitals>;wakeHours?:number;hp:number;spent:number;spentByDie?:Record<string,number>;rest?:string;song?:number};
+export type RestClock={careRolls?:import("./rulesEngine/resolution").Trace;restRolls?:import("./rulesEngine/resolution").Trace;mountRolls?:import("./rulesEngine/resolution").Trace;elapsedHours?:number;lastLongEnd?:number;ageWorldMs?:number;biologicalHours?:number};
+
+// Keep elapsed game time and biological aging separate. A level change must
+// never recalculate all the years already recorded in the expedition ledger.
+export function ageClock(clock:RestClock,druidLevel:number,worldMs:number,durationHours=0){
+  const ageWorldMs=Math.max(clock.ageWorldMs??worldMs,worldMs);
+  const elapsed=(ageWorldMs-(clock.ageWorldMs??worldMs))/hourMs+durationHours;
+  const biologicalHours=(clock.biologicalHours??clock.elapsedHours??0)+elapsed/(druidLevel>=18?10:1);
+  return {ageWorldMs,biologicalHours};
+}
 export function restWindow(clock:RestClock,long:boolean,worldMs:number){
   const now=worldMs+(clock.elapsedHours??0)*hourMs;
   const wait=long&&clock.lastLongEnd!==undefined?Math.max(0,clock.lastLongEnd+16*hourMs-now):0;

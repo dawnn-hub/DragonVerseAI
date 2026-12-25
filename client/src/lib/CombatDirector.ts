@@ -975,7 +975,7 @@ export class CombatDirector {
       target.hp = Math.max(0, target.hp - damage);
       
       if (target.type === 'boss' && this.bossPhaseController) {
-        this.bossPhaseController.updateBossHP(target.hp, target.maxHP);
+        this.bossPhaseController.updateBossHP(target.hp, target.maxHp);
       }
       
       this.emitEvent({

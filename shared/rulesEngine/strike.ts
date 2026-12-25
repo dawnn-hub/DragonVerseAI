@@ -1,8 +1,10 @@
+import {projectile} from "./projectiles";
+import {resolveCharacter,attackCount} from "./character";
 import {grapplePenalty,type DamageOptions} from "./resolution";
 import {z} from "zod";
 import type {Character} from "../schema";
 import {equippedWeapon as resolveWeapon} from "../expedition";
-import {weaponModifiers,getWeaponDamage,getWeaponDamageType} from "../combatStats";
+import {untrainedArmor,weaponProfile,weaponModifiers,getWeaponDamage,getWeaponDamageType} from "../combatStats";
 import {checkFlankingForPlayer,hexDistance as companionHexDistance} from "../combatAI";
 import {active,cannotAct,createResolver,damageType as typedDamage,defaults,type Die,type Part,type Trace} from "./resolution";
 import {BUFF_REGISTRY} from "../data/buffRegistry";
@@ -27,96 +29,148 @@ export const strikeInput=z.object({
 }).strict();
 export type StrikeInput=z.infer<typeof strikeInput>;
 export type StrikeResult={
-  events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
+  loadingShot?:true,melee?:boolean,hit:boolean,events:Trace,enemyId:string,hp:number,temporaryHp:number,sneakUsed:boolean,
   spent:boolean,remaining:number,round:number,slot:number
 };
 export function meleeProfile(character:Character){
   const weapon=resolveWeapon(character);
   const name=weapon?.name??"";
-  const tags=[name,weapon?.description,weapon?.properties,weapon?.range].join(" ").toLowerCase();
-  if(!weapon||/bow|sling|dart|ammunition|ranged/.test(tags)&&!/thrown|javelin|spear|handaxe|dagger/.test(tags))
+  const {tags,ranged}=weaponProfile(weapon);
+  if(!weapon||ranged)
     return {name:"Unarmed strike",reach:5,unarmed:true};
   return {name,reach:/\breach\b|glaive|halberd|whip|pike|lance/.test(tags)?10:5,unarmed:false};
 }
 
-export function attacksPerAction(character:Pick<Character,"class"|"level">){
-  const cls=character.class.toLowerCase(),level=character.level;
-  if(cls==="fighter"&&level>=11)return level>=20?4:3;
-  return level>=5&&["fighter","monk","barbarian","ranger","paladin"].includes(cls)?2:1;
-}
+export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
-  applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions)=>{hp:number;temporaryHp:number},
-  vision?:{attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
-    const {enemy}=input;
+  applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
+  vision?:{objectTarget?:boolean;secondary?:NonNullable<ReturnType<typeof resolveWeapon>>;fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+    const sheet=resolveCharacter(character);
+  character=sheet.hero;
+  const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
-    const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:resolveWeapon(character);
-    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
-    const weaponName = equippedWeapon?.name?.toLowerCase() || "";
-    const isRanged = !opportunity && (weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
-      weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-      weaponName.includes("sling"));
-    
-    const weaponItem = equippedWeapon;
-    const weaponDamage = getWeaponDamage(weaponItem, character);
+    const secondary=input.edition==="2014"&&!opportunity?vision?.secondary:undefined;
+    const weaponItem = secondary??(opportunity&&meleeProfile(character).unarmed?null:sheet.weapon);
+    const {tags,ranged:isRanged,thrown:throwable,normal,far,baseName,heavy,twoHanded,ammunition}=weaponProfile(weaponItem);
+    const legacy=input.edition==="2014",lance=legacy&&baseName==="lance";
+    // A lance requires two hands on foot. Loading a hand crossbow requires
+    // the second hand, even when a feat removes its attack-count restriction.
+    const offHand=sheet.hero.equipment.offHand||sheet.hero.inventory.some(i=>/off.?hand/i.test(i.equippedSlot??"")||
+      i.category==="shield"||i.type==="shield"||/\bshield\b/i.test(i.name));
+    if(legacy&&offHand&&(lance?!vision?.mounted:twoHanded||ammunition))
+      throw new RangeError("Free your other hand before attacking with "+weaponItem?.name);
+    // Reject exhausted attacks before consuming dice or mutating a live target.
+    const attacksUsed=input.slot+1;
+    const attacks=attacksPerAction(character);
+    const crossbowExpert=sheet.feats.has("crossbow expert");
+    const loading=/loading|crossbow/.test(tags)&&!(crossbowExpert&&/crossbow/.test(tags));
+    const slowed=legacy&&!opportunity&&active(input.playerConditions).has("slow");
+    // Only the server-owned Inn Attack action records which attack consumed
+    // Loading. Standalone strike requests must not control this state.
+    const trackLoading=legacy&&!opportunity&&loading&&vision?.loadingShot!==undefined;
+    if(trackLoading&&vision.loadingShot)throw new RangeError("Loading · one shot per action");
+    const spent=attacksUsed>=attacks || (loading&&!trackLoading) || slowed;
+    if(attacksUsed>attacks || (input.slot>0 && ((loading&&!trackLoading)||slowed))) throw new RangeError("Action spent");
+    const weaponDamage = getWeaponDamage(weaponItem,character,false,input.edition);
+    if(weaponDamage==="0")throw new RangeError("This weapon needs a special action rather than a damage roll");
     
     const playerPos = input.playerCombatPosition || { q: 0, r: 0 };
     const companionPositions=input.allies.map(position=>({position,isActive:true}));
     const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
     
     const distance = companionHexDistance(playerPos, enemy.position)*5;
-    const tags = [weaponDesc,weaponName,weaponItem?.properties,weaponItem?.range].join(" ").toLowerCase();
-    const thrown = !opportunity && distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
-    const ranges = tags.match(/(\d+)\s*\/\s*(\d+)/);
-    const rangeDefaults = /longbow/.test(tags) ? [150,600] : /heavy crossbow/.test(tags) ? [100,400] :
-      /hand crossbow|sling/.test(tags) ? [30,120] : /javelin/.test(tags) ? [30,120] :
-      thrown || /dart/.test(tags) ? [20,60] : [80,320];
-    const [normal,far] = ranges ? [Number(ranges[1]),Number(ranges[2])] : rangeDefaults;
+    const reach=secondary?(/\breach\b|whip|lance/.test(tags)?10:5):meleeProfile(character).reach;
+    const thrown = !opportunity && distance > reach && throwable;
     const rangedAttack = isRanged || thrown;
-    const reach = meleeProfile(character).reach;
     if (distance > (rangedAttack ? far : reach)) {
       throw new RangeError("Target out of range ("+distance+" feet)");
     }
-    const disadvantage = rangedAttack && (distance>normal || input.hostiles.some(pos=>
-      companionHexDistance(playerPos,pos)<=1));
+    const penalties=grapplePenalty(input.edition,input.playerConditions,enemy.id);
+    if(rangedAttack&&distance>normal&&!(isRanged&&sheet.feats.has("sharpshooter")))penalties.push("long range");
+    if(rangedAttack&&!crossbowExpert&&input.hostiles.some(pos=>companionHexDistance(playerPos,pos)<=1))
+      penalties.push("hostile within 5 ft");
+    const untrained=untrainedArmor(character,input.edition);
+    if(untrained)penalties.push("untrained armor · "+untrained);
+    if(lance&&distance<=5)penalties.push("lance within 5 ft");
+    const size=(character as Character&{size?:string}).size;
+    const small=size?/^(small|tiny)$/i.test(size):/halfling|gnome|\bgoblin\b|kobold/i.test(character.race);
+    if(legacy&&heavy&&small)penalties.push("heavy weapon for small wielder");
     const blocked=active(input.playerConditions);
     if(cannotAct(blocked)) throw new RangeError("Cannot attack while incapacitated");
     const rulesRoll=createResolver(liveDie,rules);
     const weapon=weaponItem?.name||"Unarmed strike";
-    const mods=weaponModifiers(character,weaponItem,isRanged);
-    const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
+    const mods=weaponModifiers(character,weaponItem,isRanged,input.edition);
+    if(legacy&&sheet.hero.inventory.filter(i=>i.category==="weapon"||i.damage||i.damageAmount).length>1)
+      mods.damage=mods.damage.filter(m=>m.name!=="Dueling");
+    if(secondary&&sheet.style!=="two weapon fighting")
+      mods.damage=mods.damage.filter(m=>m.name!==mods.ability||m.value<0);
+    const missile=legacy&&weaponItem&&isRanged&&!throwable?
+      projectile(Array.isArray(sheet.carried)?sheet.carried:[],weaponItem)?.stack:undefined;
+    const enabled=missile&&(!missile.requiresAttunement||missile.attuned);
+    const bonus=enabled&&[1,2,3].includes(missile.magicBonus??0)?missile.magicBonus!:0;
+    if(bonus){
+      const modifier={name:missile!.name+" · ammunition",value:bonus};
+      mods.attack.push(modifier);
+      mods.damage.push(modifier);
+    }
+    const sharpshooter=sheet.feats.has("sharpshooter")&&isRanged;
     const hit=rulesRoll.attack({
-      ...vision,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
+      ...vision,castShield:()=>vision?.mageShield?.(rulesRoll)??false,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover:sharpshooter?0:cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
-      advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
-      disadvantages:[...grapplePenalty(input.edition,input.playerConditions,enemy.id),...(disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[])],
-      criticalAt:champion&&character.level>=3?(character.level>=15?18:19):20
+      advantages:[...(legacy&&vision?.mounted&&vision.smaller&&!rangedAttack&&sheet.feats.has("mounted combatant")?["Mounted Combatant"]:[]),
+        ...(rules.flanking&&hasFlanking&&!thrown?["flanking"]:[]),
+        ...(vision?.reckless&&mods.ability==="STR"&&(rules.edition==="2024"||!opportunity&&!rangedAttack)?["Reckless Attack"]:[])],
+      disadvantages:penalties,
+      criticalAt:sheet.criticalAt
     });
     let hp=enemy.currentHp,temporaryHp=enemy.temporaryHp;
     let sneakUsed=usedSneak;
     if(hit.hit){
-      const type=typedDamage(weaponDamage,getWeaponDamageType(weaponItem));
-      const magic=!!(weaponItem?.magicBonus || (weaponItem as {magical?:boolean})?.magical);
-      const parts:Part[]=[{name:weapon,dice:weaponDamage,type,magic}];
+      // Separate elemental riders before assigning weapon damage type or critical dice.
+      const [base,...riders]=weaponDamage.split(/\s*\+\s*(?=\d*d\d+)/i);
+      if(riders.length>8)throw new RangeError("Too many weapon damage riders");
+      const type=typedDamage(base,getWeaponDamageType(weaponItem));
+      const item=weaponItem as (typeof weaponItem & {magical?:boolean;isMagic?:boolean})|null;
+      const magic=!!(enabled&&(bonus||missile.magical||missile.isMagic||/\bmagical\b/i.test(missile.properties??"")))||
+        !item&&legacy&&sheet.levels.monk>=6||!!item&&(!item.requiresAttunement||item.attuned)&&
+        !!(item.magicBonus||item.magical||item.isMagic||/\bmagical\b/i.test(item.properties??""));
+      const parts:Part[]=[{name:weapon,dice:base,type,magic}];
+      for(const dice of riders)parts.push({name:weapon+" rider",dice,type:typedDamage(dice,type),magic});
+      if(!vision?.objectTarget&&sheet.levels.paladin>=11&&!rangedAttack&&(weaponItem||rules.edition==="2024"))
+        parts.push({name:rules.edition==="2024"?"Radiant Strikes":"Improved Divine Smite",dice:"1d8",type:"radiant",magic:true});
       const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
-      if(character.class.toLowerCase()==="rogue" && !sneakUsed && hit.mode!=="low" &&
+      if(!vision?.objectTarget && sheet.sneakDice && !sneakUsed && hit.mode!=="low" &&
          (hit.mode==="high"||adjacent) && (isRanged||/finesse|rapier|dagger|shortsword|scimitar|whip/.test(tags))){
-        parts.push({name:"Sneak Attack",dice:Math.ceil(character.level/2)+"d6",type,magic});
+        parts.push({name:"Sneak Attack",dice:sheet.sneakDice+"d6",type,magic});
         sneakUsed=true;
       }
       if((input.playerIsRaging||blocked.has("rage")) && mods.ability==="STR" && (!rangedAttack||rules.edition==="2024"))
-        mods.damage.push({name:"Rage",value:character.level>=16?4:character.level>=9?3:2});
-      for(const key of blocked){
+        mods.damage.push({name:"Rage",value:sheet.levels.barbarian>=16?4:sheet.levels.barbarian>=9?3:2});
+      // The Inn can target destructible webbing. Creature-only riders
+      // do not attach to an object. Weapon damage riders still apply.
+      if(!vision?.objectTarget)for(const key of blocked){
         const rider=BUFF_REGISTRY[key]?.effects.extraDamageOnHit;
         if(rider) parts.push({...rider,magic:true,name:BUFF_REGISTRY[key].name});
       }
+      const marks=new Set<string>();
       for(const condition of enemy.conditions){
-        if(condition.source!==character.id || !["hex","hunters_mark"].includes(condition.id)) continue;
+        if(condition.duration===0||condition.source!==character.id||marks.has(condition.id)||
+          !["hex","hunters_mark"].includes(condition.id)) continue;
+        marks.add(condition.id);
         parts.push({name:condition.name,dice:"1d6",magic:true,type:condition.id==="hex"?"necrotic":rules.edition==="2024"?"force":type});
       }
-      const options={critical:hit.critical,flat:mods.damage};
+      const greatWeapon=sheet.style==="great weapon fighting"&&!rangedAttack&&twoHanded;
+      const savage=hit.critical&&!rangedAttack&&weaponItem&&sheet.halfOrc&&input.edition==="2014"?1:0;
+      const brutal=hit.critical&&!rangedAttack&&weaponItem&&input.edition==="2014"?
+        [9,13,17].filter(level=>sheet.levels.barbarian>=level).length:0;
+      // A silvered launcher does not silver its ammunition.
+      const source=isRanged&&!throwable?missile:item;
+      const silvered=legacy&&source&&((source as {silvered?:boolean}).silvered===true||
+        /\bsilvered\b/i.test([source.name,source.properties].join(" ")));
+      const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage,brutal,...(silvered?{silvered:true}:{})};
       if(applyDamage){
-        ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options));
+        ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options,!rangedAttack&&(!!weaponItem||rules.edition==="2024")));
       }else{
         const damage=rulesRoll.damage(parts,enemy,options);
         hp=Math.max(0,enemy.currentHp-damage.hpLoss);
@@ -124,10 +178,6 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
       }
     }
-    const attacksUsed=input.slot+1;
-    const attacks=attacksPerAction(character);
-    const spent=attacksUsed>=attacks || /loading|crossbow/.test(tags);
-    if(attacksUsed>attacks || (input.slot>0 && /loading|crossbow/.test(tags))) throw new RangeError("Action spent");
-    return {events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
+    return {...(trackLoading?{loadingShot:true as const}:{}),melee:!rangedAttack,hit:hit.hit,events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
       remaining:spent?0:attacks-attacksUsed,round:input.round,slot:input.slot};
 }

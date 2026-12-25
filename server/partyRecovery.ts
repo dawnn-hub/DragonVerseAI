@@ -1,0 +1,210 @@
+import {reducedMaximum} from "./drainLedger";
+import {finishRevivalClock,leaveRevival} from "./revivalClock";
+import {getSpellSlots} from "@shared/spellcasting";
+import {innParty} from "@shared/innParty";
+import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
+import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {hitDie,restMember,type AllyVitals,type InnVitals} from "@shared/expedition";
+import {active,cannotAct,createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {sing} from "@shared/rulesEngine/songOfRest";
+import type {Battle,Setup} from "@shared/rulesEngine/battle";
+import type {Character} from "@shared/schema";
+import {deathSave} from "./actorTurns";
+import {dead,dying,stabilize} from "./firstAid";
+
+type Allies=NonNullable<InnVitals["allies"]>;
+
+// Imported pre-ledger saves can still have the three successes that stabilized
+// someone. Death takes precedence if a contradictory stable flag was stored.
+function normalizeFall(fall:Setup["party"][number]["fallen"]){
+  if(!fall)return;
+  if(fall.dead||fall.failures>=3)return {...fall,stable:false,dead:true};
+  if(fall.stable||fall.successes>=3)return {successes:0,failures:0,stable:true,dead:false};
+  return {...fall,dead:false};
+}
+
+export function drainedMaximum(max:number,id:string,drain:InnVitals["drain"]){
+  return reducedMaximum(max,drain?.[id]);
+}
+
+export function clearDrain(v:InnVitals,id:string){
+  if(!v.drain?.[id])return;
+  delete v.drain[id];
+  if(!Object.keys(v.drain).length)delete v.drain;
+}
+
+export function restoreParty(input:Setup,prior:InnVitals|null|undefined,heroLevel:number){
+  const classic=input.rules?.edition==="2014";
+  const roster=classic?innParty(heroLevel):[];
+  // The expedition's original level count can include recruits who have
+  // fallen since departure. All Inn recruits scale with the locked sheet.
+  if(classic&&(!input.levels.length||input.levels.length>input.party.length+1||
+    input.levels.some(level=>level!==heroLevel)))throw new RangeError("Invalid party level");
+  const seen=new Set<string>();
+  for(const p of input.party){
+    const record=prior?.allies?.[p.id];
+    if(record){
+      p.currentHp=Math.min(p.maxHp,record.hp);
+      p.fallen=record.hp?undefined:record.fallen;
+      p.used={...record.used};
+      p.wind=record.wind;
+    }
+    if(!classic)continue;
+    const npc=roster.find(n=>"companion-"+n.id===p.id);
+    if(!npc||seen.has(p.id)||npc.class!==p.class||npc.level!==p.level)
+      throw new RangeError("Invalid companion");
+    // A resumed UI may show either maximum. Only the saved ledger can
+    // validate a reduced one. Encounter setup applies the drain once.
+    const cap=drainedMaximum(npc.maxHp,p.id,prior?.drain);
+    if(p.maxHp!==npc.maxHp&&p.maxHp!==cap)throw new RangeError("Invalid companion");
+    seen.add(p.id);
+    p.name=npc.name;
+    p.maxHp=npc.maxHp;
+    p.currentHp=Math.min(p.currentHp,cap);
+    p.fallen=p.currentHp?undefined:normalizeFall(p.fallen);
+    Object.assign(p,partyBudget(npc,p,"2014"));
+  }
+}
+
+// Older expeditions may report costs before the first server checkpoint.
+// Keep valid expenditures, never import a new tier or a different class's power.
+// restoreParty replaces stale client costs before this normalization.
+export function partyBudget(npc:{class:string;level:number},p:Pick<Setup["party"][number],"used"|"wind">,edition:Setup["rules"]["edition"]){
+  if(edition!=="2014")return {used:{...p.used},wind:!!p.wind};
+  const used:Record<string,number>={};
+  for(const [tier,max] of Object.entries(getSpellSlots(npc.class.toLowerCase(),npc.level))){
+    const spent=p.used?.[tier]??0;
+    if(spent>0)used[tier]=Math.min(max,spent);
+  }
+  return {used,wind:npc.class==="Fighter"&&!!p.wind};
+}
+
+function stats(cls:string,level:number){
+  const profile=NPC_CLASS_TEMPLATES[cls.toLowerCase()];
+  return getScaledAbilityScores(profile.baseStats,profile.primaryAbility,level);
+}
+
+// After the last hostile falls, continue in initiative order. The Inn
+// assumes free access to the wounded once the battlefield is safe.
+export function finishSaves(b:Battle,hero:Character,die:Die,events:Trace){
+  if(b.rules.edition!=="2014")return;
+  const pc={id:"player",position:b.position,currentHp:b.frame.hp,temporaryHp:b.frame.temp,conditions:b.frame.conditions};
+  const actors=[pc,...b.frame.party.filter(a=>!b.summons?.ids.includes(a.id))];
+  const needsAid=()=>actors.filter(a=>dying(b,a.id)).sort((x,y)=>
+    (b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
+  if(!needsAid())return;
+  const r=createResolver(die),order=b.initiative.combatants,index=b.initiative.currentIndex+1;
+  const roster=innParty(hero.level);
+  // Run post-combat saves against a private initiative cursor. Ordinary
+  // HP and saves still belong to the encounter. No other turn effects run.
+  const settled={...b,deathSaves:b.deathSaves??={},initiative:{...b.initiative}};
+  // Five saves suffice to reach three successes or failures.
+  for(let step=0;step<order.length*5&&needsAid();step++){
+    settled.round=b.round+Math.floor((index+step)/order.length);
+    settled.initiative.currentIndex=(index+step)%order.length;
+    const turn=order[settled.initiative.currentIndex],a=actors.find(x=>x.id===turn.id);
+    if(!a)continue;
+    if(!a.currentHp){
+      if(deathSave(settled,a.id,r,hero)){
+        a.currentHp=1;
+        if(a===pc)b.frame.hp=1;
+      }
+      if(!a.currentHp||!needsAid())continue;
+    }
+    if(b.phase!=="won"||cannotAct(active(a.conditions)))continue;
+    const npc=roster.find(x=>"companion-"+x.id===a.id);
+    const skills=hero.skills as Record<string,{proficient?:boolean;expertise?:boolean}>|null;
+    const skill=skills?.medicine??skills?.Medicine;
+    const bonus=npc?getAbilityMod(stats(npc.class,npc.level).wis):
+      getAbilityMod(hero.wis)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
+    stabilize(b,r,turn.name,needsAid()!,bonus,a,hero.id);
+  }
+  finishRevivalClock(b,settled);
+  if(dead(b,"player")&&b.phase==="won")b.phase="lost";
+  events.push(...r.events);
+}
+
+// Persist only real recruits. The same rows survive dismissal and rehiring,
+// while summons and temporary forms never enter the rest ledger.
+export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,events:Trace,priorFalls?:Set<object>,
+  initialParty?:Setup["party"],now?:number){
+  const allies:Allies={...prior?.allies};
+  const closed=["won","left","lost"].includes(b.phase);
+  const r=createResolver(die);
+  function timer(id:string,hp:number,remaining?:number){
+    const fall=b.deathSaves?.[id];
+    if(hp||!fall?.stable||fall.dead)return;
+    // Damage or fresh treatment replaces the death-save record.
+    if(remaining&&(!priorFalls||priorFalls.has(fall)))return remaining;
+    if(closed&&b.rules.edition==="2014"){
+      const name=b.initiative.combatants.find(x=>x.id===id)?.name??id;
+      return r.roll(name+" · hours to regain 1 HP",4).total;
+    }
+  }
+  const roster=b.rules.edition==="2014"?innParty(b.levels[0]):undefined;
+  for(const a of b.frame.party){
+    const resource=b.partyResources[a.id];
+    if(!resource||b.summons?.ids.includes(a.id))continue;
+    const npc=roster?.find(n=>"companion-"+n.id===a.id);
+    if(roster&&!npc)continue;
+    const old=allies[a.id];
+    const hp=npc?Math.min(a.currentHp,drainedMaximum(npc.maxHp,a.id,b.drain)):a.currentHp;
+    const budget=npc?partyBudget(npc,resource,"2014"):{used:{...resource.used},wind:resource.wind};
+    // A first import can account for spent Hit Dice, but can never
+    // refresh a ledger entry, even one whose recorded cost is zero.
+    const imported=npc&&!old?initialParty?.find(p=>p.id===a.id)?.spentDice:undefined;
+    const spent=old?.spent??(npc&&imported!==undefined&&Number.isInteger(imported)&&imported>0?
+      Math.min(npc.level,imported):0);
+    const revival=closed?leaveRevival(b,a.id,now):undefined;
+    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),
+      fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
+  }
+  const wakeHours=timer("player",b.frame.hp);
+  events.push(...r.events);
+  return {allies,wakeHours};
+}
+
+function wake(member:AllyVitals,hours:number){
+  if(hours>=1)delete member.revival;
+  if(member.hp||member.fallen?.dead||!member.fallen?.stable||!member.wakeHours)return;
+  member.wakeHours-=hours;
+  if(member.wakeHours>0)return;
+  member.hp=1;
+  delete member.wakeHours;
+  delete member.fallen;
+}
+
+export function waitForRecovery(v:InnVitals){
+  if(v.hp||!v.wakeHours)throw new RangeError("No stable hero awaiting recovery");
+  for(const ally of Object.values(v.allies??{}))wake(ally,v.wakeHours);
+  return {...v,hp:1,wakeHours:undefined};
+}
+
+export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die){
+  const r=createResolver(die);
+  for(const npc of innParty(hero.level)){
+    const id="companion-"+npc.id,member=v.allies?.[id];
+    if(!member)continue;
+    const cap=edition==="2014"?drainedMaximum(npc.maxHp,id,v.drain):npc.maxHp;
+    member.hp=Math.min(member.hp,cap);
+    if(!cap)continue;
+    if(!member.hp){
+      wake(member,long?8:1);
+      if(member.hp)r.events.push({kind:"effect",message:npc.name+" wakes with 1 HP."});
+      continue;
+    }
+    const con=stats(npc.class,npc.level).con,sides=hitDie(npc.class);
+    // Waking at 1 HP during the rest does not qualify for its benefits.
+    if(long&&edition==="2014")clearDrain(v,id);
+    const before=member.hp,spent=Math.min(member.spent,npc.level);
+    const next=restMember({...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con},long,
+      ()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides,edition);
+    const result=sing(spent,next,v.song??0,d=>r.roll(npc.name+" · Song of Rest",d).kept,before);
+    member.hp=result.currentHp;
+    member.spent=result.spent;
+    member.wind=false;
+    if(long||npc.class.toLowerCase()==="warlock")member.used={};
+    if(member.hp>before)r.events.push({kind:"effect",message:npc.name+" regains "+(member.hp-before)+" HP."});
+  }
+  return r.events;
+}

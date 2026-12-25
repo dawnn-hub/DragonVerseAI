@@ -4,7 +4,7 @@ import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 export type Die = (sides:number)=>number;
 export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
 export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
-export type Status={id:string;name:string;source:string;duration:number};
+export type Status={spellLevel?:number;mageArmorAC?:number;elapsedMs?:number;images?:number;id:string;name:string;source:string;duration:number};
 export type Defense={
   resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
   conditions?:Status[]; temporaryHp?:number;
@@ -26,8 +26,22 @@ export function damageType(label:string, fallback="bludgeoning") {
     (/bow|arrow|bite|spear|dagger|rapier|pierc|shortsword|javelin|dart|pike|lance/.test(value)?"piercing":
     /axe|sword|claw|scimitar|glaive|halberd|whip/.test(value)?"slashing":fallback);
 }
+const statusKey=(c:Status)=>c.id.toLowerCase().replace(/[ -]/g,"_");
 export function active(list:Status[]=[]){
-  return new Set(list.filter(c=>c.duration!==0).map(c=>c.id.toLowerCase().replace(/[ -]/g,"_")));
+  return new Set(list.filter(c=>c.duration!==0).map(statusKey));
+}
+// 2014 Protection from Poison is not advantage on all saves or even
+// every Constitution save. The effect must threaten the poisoned condition.
+// Poison damage resistance is independent and handled by damage().
+export function poisonSaveAdvantage(rules:Pick<Rules,"edition">,list:Status[],condition?:string){
+  if(rules.edition==="2014"&&condition==="poisoned"&&active(list).has("protection_from_poison"))
+    return "Protection from Poison";
+}
+
+function spendAttackEffect(list:Status[]=[],key:string){
+  // Defense and reaction views copy the array but share the status objects.
+  // All overlapping instances applied to this one roll expire together.
+  for(const c of list)if(statusKey(c)===key)c.duration=0;
 }
 export function cannotAct(ids:Set<string>){
   return ["unconscious","incapacitated","stunned","paralyzed","petrified","hold_person"].some(key=>ids.has(key));
@@ -42,16 +56,18 @@ export function extraAC(list:Status[]=[]){
 }
 export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
   const ids=active(list);
-  const total=(ids.has("mage_armor")?Math.max(base,mageBase):base)+extraAC(list);
-  return ids.has("barkskin")?Math.max(16,total):total;
+  const total=(ids.has("mage_armor")?Math.max(base,mageBase,...list.filter(s=>s.id==="mage_armor"&&s.duration!==0).map(s=>s.mageArmorAC??0)):base)+extraAC(list);
+  const armored=total+Number(ids.has("dual_wielder"));
+  return ids.has("barkskin")?Math.max(16,armored):armored;
 }
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
-  mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
+  feralSenses?:boolean;elusive?:boolean;
+  inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;fearVisible?:boolean;
+  mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";ignoresBlur?:boolean;
 };
-export type DamageOptions={onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
+export type DamageOptions={silvered?:boolean;reduce?:(amount:number)=>number;greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
 export function createResolver(die:Die, rules:Rules=defaults) {
   const events:Trace=[];
   function roll(name:string,sides:number,count=1,bonus=0,mode:"high"|"low"|"sum"="sum"){
@@ -76,7 +92,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
         parts.push({name:buff.name,value:(key==="bane"?-1:1)*roll(buff.name,4).kept});
       } else {
         const bonus=save?buff?.effects.savingThrowBonus:buff?.effects.attackBonus;
-        if(bonus && key!=="true_strike") parts.push({name:buff.name,value:bonus});
+        if(bonus && key!=="true_strike"&&!(rules.edition==="2014"&&(key==="slow"||key==="resistance_cantrip"))) parts.push({name:buff.name,value:bonus});
       }
     }
     const why=[adv?"advantage ("+advantages.join(", ")+")":"",dis?"disadvantage ("+disadvantages.join(", ")+")":"",adv&&dis?"cancelled":""].filter(Boolean);
@@ -86,22 +102,37 @@ export function createResolver(die:Die, rules:Rules=defaults) {
   }
   function attack(a:Attack){
     const own=active(a.attacker), target=active(a.defender);
+    if(rules.edition==="2014"&&a.fearVisible===false)own.delete("frightened");
     const good=[...(a.advantages??[])],bad=[...(a.disadvantages??[])];
     const unseen=(s:Set<string>)=>!s.has("faerie_fire")&&["invisible","invisibility","greater_invisibility"].some(k=>s.has(k));
     const attackerSees=a.attackerSees??(!own.has("blinded")&&!own.has("blindness")&&!unseen(target));
     const defenderSees=a.defenderSees??(!target.has("blinded")&&!target.has("blindness")&&!unseen(own));
-    if(!defenderSees)good.push("unseen attacker");
-    if(!attackerSees)bad.push("unseen target");
-    for(const key of ["prone","restrained","poisoned","frightened"]) if(own.has(key)) bad.push(key);
-    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
+    // Alert removes only the unseen attacker's advantage. It never grants
+    // the sight needed for Dodge, Uncanny Dodge or a parry.
+    if(!defenderSees&&!(rules.edition==="2014"&&target.has("alert")))good.push("unseen attacker");
+    const feral=!attackerSees&&rules.edition==="2014"&&a.feralSenses;
+    if(!attackerSees&&!feral)bad.push("unseen target");
+    for(const key of ["prone","restrained","poisoned","frightened","disoriented"]) if(own.has(key)) bad.push(key);
+    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious"]) if(target.has(key)) good.push(key);
+    if(target.has("faerie_fire")&&attackerSees) good.push("faerie fire");
     if(target.has("prone")) (a.close?good:bad).push("prone target");
-    if(target.has("blur")) bad.push("blur");
+    if(target.has("blur")&&attackerSees&&!a.ignoresBlur) bad.push("blur");
     if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
-    const title=a.actor+" · "+a.weapon+" → "+a.target;
+    const guided=rules.edition==="2014"&&target.has("guiding_bolt");
+    const mocked=rules.edition==="2014"&&own.has("vicious_mockery");
+    if(guided)good.push("Guiding Bolt");
+    if(mocked)bad.push("Vicious Mockery");
+    const elusive=rules.edition==="2014"&&a.elusive&&!cannotAct(target)&&good.length>0;
+    if(elusive)good.length=0;
+    const title=a.actor+" · "+a.weapon+" → "+a.target+(feral?" · Feral Senses":"")+(elusive?" · Elusive":"");
     const test=check(title,a.mods,own,good,bad);
+    // The roll itself consumes these effects, even on cancellation or a miss.
+    if(guided)spendAttackEffect(a.defender,"guiding_bolt");
+    if(mocked)spendAttackEffect(a.attacker,"vicious_mockery");
     const ac=effectiveAC(a.ac,a.defender,a.mageBase)+(a.cover??0);
     const naturalCrit=test.kept>=(a.criticalAt??20);
+    if(!naturalCrit&&test.kept!==1&&test.total<ac&&a.inspire)test.total+=a.inspire(ac-test.total);
     let hit=naturalCrit||(test.kept!==1&&test.total>=ac);
     let reaction:Attack["reaction"];
     const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
@@ -112,7 +143,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
       a.parry!();
       hit=false;
       events.push({kind:"reaction",message:a.target+" · Parry raises AC to "+(ac+2)});
-    }else if(a.reaction==="shield"&&canShield){
+    }else if(canShield&&(a.reaction==="shield"||a.castShield?.())){
       reaction="shield"; hit=false;
       events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
     } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge&&canDodge) reaction="uncanny_dodge";
@@ -122,20 +153,40 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
       canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
   }
-  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0){
+  // The Inn spends Resistance after other modifiers, before Inspiration,
+  // and only when a d4 can still turn a failure into a success. The
+  // defense projections share status objects with the live actors.
+  function resistance(list:Status[],needed:number){
+    if(rules.edition!=="2014"||needed<1||needed>4)return 0;
+    for(let i=list.length-1;i>=0;i--){
+      const effect=list[i];
+      if(effect.duration===0||statusKey(effect)!=="resistance_cantrip")continue;
+      effect.duration=0;
+      return roll("Resistance",4).total;
+    }
+    return 0;
+  }
+  function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0,advantage?:string,inspire?:(needed:number)=>number){
     const ids=active(list);
     if(["str","dex"].includes(key)&&["unconscious","paralyzed","hold_person","stunned","petrified"].some(k=>ids.has(k))){
       events.push({kind:"save",message:name+" · "+key+" save automatically fails"});
       return false;
     }
     const good:string[]=[],bad:string[]=[];
+    if(advantage)good.push(advantage);
+    if(rules.edition==="2014"&&key==="wis"&&ids.has("beacon_of_hope"))good.push("Beacon of Hope");
+    if((key==="str"||key==="dex")&&ids.has("armor_penalty"))bad.push("untrained armor");
     if(key==="dex"){
       if(ids.has("restrained")) bad.push("restrained");
       if(ids.has("haste")) good.push("haste");
       if(ids.has("dodge")&&!cannotAct(ids)&&!ids.has("restrained")&&!ids.has("grappled")) good.push("dodge");
     }
     if(key==="str"&&ids.has("rage")) good.push("rage");
-    const test=check(name+" save",[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}],ids,good,bad,true);
+    const mods=[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}];
+    if(rules.edition==="2014"&&key==="dex"&&ids.has("slow"))mods.push({name:"Slow",value:-2});
+    const test=check(name+" save",mods,ids,good,bad,true);
+    test.total+=resistance(list,dc-test.total);
+    if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
     events.push({kind:"save",message:name+" · "+test.total+" vs DC "+dc+" · "+(passed?"saved":"failed")});
     return passed;
@@ -151,29 +202,48 @@ export function createResolver(die:Die, rules:Rules=defaults) {
       vulnerabilities.push(...(effects?.vulnerabilities??[]));
     }
     if(ids.has("petrified")) resistances.push(...DAMAGE_TYPES);
+    // Round once per damage type unless a defense distinguishes its sources.
+    function resolve(packet:{type:DamageTypeId;amount:number;isMagical:boolean}){
+      return resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],
+        vulnerabilities as DamageTypeId[],defense.specialResistances);
+    }
     const groups=new Map<string,{type:DamageTypeId;amount:number;isMagical:boolean}>();
     parts.forEach((p,i)=>{
       const type=damageType(p.type) as DamageTypeId;
-      const key=type+(p.magic?" magic":"");
+      const profile=resolve({type,amount:0,isMagical:!!p.magic});
+      const key=type+" "+(profile.modifierReason??"normal");
       const packet=groups.get(key)??{type,amount:0,isMagical:!!p.magic};
       const parsed=p.dice.trim().match(/^(?:(\d*)d(\d+)|([+-]?\d+))(?:\s*([+-])\s*(\d+))?/i);
-      if(!parsed) throw Error("Unsupported damage expression "+p.dice);
+      if(!parsed) throw new RangeError("Unsupported damage expression "+p.dice);
       const flat=i===0?(options.flat??[]).filter(m=>m.value):[];
       const bonus=Number(parsed[3]??0)+(parsed[4]==="-"?-1:1)*Number(parsed[5]??0)+flat.reduce((n,m)=>n+m.value,0);
+      if(!Number.isSafeInteger(bonus))throw new RangeError("Invalid damage modifier");
       const name=[p.name,...flat.map(m=>m.name+" "+signed(m.value))].join(" · ");
-      if(parsed[2]) packet.amount+=roll(name,+parsed[2],Number(parsed[1]||1)*(options.critical?2:1),bonus).total;
+      if(parsed[2]){
+        const sides=+parsed[2],extra=i===0&&options.critical?(options.savage??0)+(options.brutal??0):0;
+        const result=roll(name+(extra&&options.savage?" · Savage Attacks":"")+(extra&&options.brutal?" · Brutal Critical":""),sides,Number(parsed[1]||1)*(options.critical?2:1)+extra,bonus);
+        packet.amount+=result.total;
+        if(i===0&&options.greatWeapon){
+          for(const face of result.faces)if(face<=2){
+            const replacement=rules.edition==="2024"?3:roll("Great Weapon Fighting",sides).total;
+            packet.amount+=replacement-face;
+            events.push({kind:"effect",message:"Great Weapon Fighting · "+face+" → "+replacement});
+          }
+        }
+      }
       else { packet.amount+=bonus; events.push({kind:"effect",message:name+" = "+bonus}); }
       groups.set(key,packet);
     });
     let total=0;
     for(const packet of groups.values()){
       packet.amount=Math.max(0,packet.amount);
+      if(options.reduce)packet.amount=options.reduce(packet.amount);
       if(options.half) packet.amount=Math.floor(packet.amount/2);
       if(options.uncanny&&packet.amount>0){
         packet.amount=Math.floor(packet.amount/2);
         events.push({kind:"reaction",message:"Uncanny Dodge halves "+packet.type+" to "+packet.amount});
       }
-      const result=resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],vulnerabilities as DamageTypeId[],defense.specialResistances);
+      const result=resolve(packet);
       if(result.finalAmount>0)options.onDamage?.(packet.type);
       total+=result.finalAmount;
       events.push({kind:"damage",message:packet.type+" "+packet.amount+(options.half?" after save":"")+" · "+(result.modifierReason??"normal")+" → "+result.finalAmount});
@@ -188,9 +258,20 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     return damage<=0||save(name+" concentration","con",bonus,rules.edition==="2024"?Math.min(30,dc):dc,list);
   }
   function deathRoll(name:string,list:Status[]){
-    return check(name+" · Death save",[],active(list),[],[],true);
+    const ids=active(list);
+    const advantage=rules.edition==="2014"&&ids.has("beacon_of_hope")?["Beacon of Hope"]:[];
+    return check(name+" · Death save",[],ids,advantage,[],true);
   }
-  return {events,attack,save,damage,concentration,roll,deathRoll};
+  function hasBeacon(list:Status[]){
+    return rules.edition==="2014"&&active(list).has("beacon_of_hope");
+  }
+  function healing(name:string,sides:number,count:number,bonus:number,list:Status[]){
+    if(!hasBeacon(list))return Math.max(0,roll(name,sides,count,bonus).total);
+    const total=Math.max(0,sides*count+bonus);
+    events.push({kind:"effect",message:"Beacon of Hope · "+name+" · "+total+" HP"});
+    return total;
+  }
+  return {events,attack,save,damage,concentration,roll,deathRoll,resistance,hasBeacon,healing};
 }
 
 export function grapplePenalty(edition:Rules["edition"],conditions:Status[],target:string){

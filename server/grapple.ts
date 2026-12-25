@@ -1,5 +1,11 @@
+import {guidedTotal} from "./guidance";
+import {crossesForce} from "@shared/rulesEngine/cover";
+import {observer,visibleFear} from "./battleVision";
+import {partySave} from "./divineFeatures";
+import {wildSave} from "./primalFeatures";
+import {dangerSense} from "@shared/rulesEngine/abilities";
 import {hexDistance} from "@shared/combatAI";
-import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
+import {getAbilityMod,getProficiencyBonus,calculateSavingThrow,untrainedArmor} from "@shared/combatStats";
 import {equippedWeapon} from "@shared/expedition";
 import {MONSTER_REGISTRY,type MonsterRegistryEntry} from "@shared/innMonsters";
 import {currentSpeed,type Battle,type Frame} from "@shared/rulesEngine/battle";
@@ -33,16 +39,28 @@ export function needsBothHands(hero:Character){
 }
 
 function abilityCheck(r:Engine,label:string,bonus:number,conditions:Set<string>,advantage=false){
-  const bad=conditions.has("poisoned")||conditions.has("frightened");
+  const penalty=conditions.has("armor_penalty");
+  const bad=penalty||conditions.has("poisoned")||conditions.has("frightened");
+  if(penalty)label+=" · untrained armor"+(advantage?" (advantage cancelled)":"");
   const mode=bad===advantage?"sum":bad?"low":"high";
   return r.roll(label,20,mode==="sum"?1:2,bonus,mode).total;
+}
+
+// Both the 2014 Shove/Grapple contests and attempts to escape use
+// physical checks. The monster's opposing roll never borrows hero armor.
+function physicalChecks(b:Battle,hero:Character,actor?:Actor){
+  const from=actor??observer(b);
+  const ids=active(from.conditions);
+  if(ids.has("frightened")&&!visibleFear(b,from,hero.id))ids.delete("frightened");
+  if(!actor&&!b.wild&&untrainedArmor(hero,b.rules.edition))ids.add("armor_penalty");
+  return ids;
 }
 
 function athletics(b:Battle,hero:Character,r:Engine){
   const skills=(hero.skills??{}) as Record<string,{proficient?:boolean;expertise?:boolean}>;
   const skill=skills.athletics??skills.Athletics;
   const bonus=getAbilityMod(hero.str)+getProficiencyBonus(hero.level)*(skill?.expertise?2:skill?.proficient?1:0);
-  return abilityCheck(r,hero.name+" · Athletics",bonus,active(b.frame.conditions),b.frame.raging);
+  return abilityCheck(r,hero.name+" · Athletics",bonus,physicalChecks(b,hero),b.frame.raging);
 }
 
 function resist(m:MonsterRegistryEntry,ids:Set<string>,r:Engine){
@@ -53,7 +71,7 @@ function resist(m:MonsterRegistryEntry,ids:Set<string>,r:Engine){
 
 export function contest(b:Battle,hero:Character,m:MonsterRegistryEntry,a:Actor,r:Engine,label:string){
   const dc=8+getAbilityMod(hero.str)+getProficiencyBonus(hero.level);
-  const ids=active(a.conditions);
+  const ids=physicalChecks(b,hero,a);
   let success:boolean;
   if(b.rules.edition==="2024"){
     const str=m.savingThrows?.str??getAbilityMod(m.abilityScores.str);
@@ -64,7 +82,8 @@ export function contest(b:Battle,hero:Character,m:MonsterRegistryEntry,a:Actor,r
     r.events.push({kind:"effect",message:m.name+" cannot contest the "+label.toLowerCase()});
     success=true;
   }else{
-    const attack=athletics(b,hero,r),defense=resist(m,ids,r);
+    const roll=athletics(b,hero,r),defense=resist(m,ids,r);
+    const attack=guidedTotal(b,r,hero.id,"player",label,roll,defense+1);
     success=attack>defense;
     r.events.push({kind:"effect",message:label+" · "+attack+" vs "+defense});
   }
@@ -99,7 +118,7 @@ export function checkGrip(b:Battle,events:Trace){
     if(c.id!=="grappled")return true;
     const source=b.frame.enemies.find(a=>a.id===c.source);
     if(!source)return true;
-    if(source.currentHp&&!cannotAct(active(source.conditions))&&hexDistance(b.position,source.position)<=1&&
+    if(source.currentHp&&!cannotAct(active(source.conditions))&&hexDistance(b.position,source.position)<=1&&!crossesForce(b,b.position,source.position)&&
       !["won","left","lost"].includes(b.phase))return true;
     events.push({kind:"effect",message:"The enemy releases you"});
     return false;
@@ -108,20 +127,20 @@ export function checkGrip(b:Battle,events:Trace){
   const a=b.frame.enemies.find(x=>x.id===b.grip!.target);
   if(!b.frame.hp||cannotAct(active(b.frame.conditions)))release(b,events,"grappler incapacitated");
   else if(!a?.currentHp||!active(a.conditions).has("grappled"))release(b,events,"target no longer held");
-  else if(hexDistance(a.position,b.position)>1)release(b,events,"out of reach");
+  else if(hexDistance(a.position,b.position)>1||crossesForce(b,a.position,b.position))release(b,events,"out of reach");
   else if(["won","left","lost"].includes(b.phase))release(b,events,"encounter ended");
 }
 
 export function tryEscape(b:Battle,hero:Character,a:Actor,r:Engine){
   if(b.grip?.target!==a.id)return false;
   const def=b.monsters.find(x=>x.id===a.id)!;
-  const m=MONSTER_REGISTRY[def.template],ids=active(a.conditions);
+  const m=MONSTER_REGISTRY[def.template],ids=physicalChecks(b,hero,a);
   // A healthy melee creature can fight the grappler in place. Ranged
   // creatures, prone creatures and wounded enemies prioritize escape.
   if(!ids.has("prone")&&a.currentHp*2>def.maxHp&&!m.attacks.some(w=>w.range.type==="ranged"))return false;
   const roll=resist(m,ids,r);
   const preview=b.rules.edition==="2024";
-  const target=preview?b.grip.dc:athletics(b,hero,r);
+  const target=preview?b.grip.dc:guidedTotal(b,r,hero.id,"player","Maintain grapple",athletics(b,hero,r),roll);
   const escaped=preview?roll>=target:roll>target;
   r.events.push({kind:"effect",message:def.name+" spends its action trying to escape · "+roll+" vs "+(preview?"DC ":"")+target});
   if(escaped)release(b,r.events,def.name+" escaped");
@@ -137,24 +156,33 @@ function defendGrip(b:Battle,hero:Character,r:Engine){
   };
   const str=score("Athletics",hero.str),dex=score("Acrobatics",hero.dex);
   if(str>=dex||b.frame.raging&&str+3>=dex)return athletics(b,hero,r);
-  return abilityCheck(r,hero.name+" · Acrobatics",dex,active(b.frame.conditions));
+  return abilityCheck(r,hero.name+" · Acrobatics",dex,physicalChecks(b,hero));
 }
 
 // A zombie can use its free hand to pin a prone adventurer for nearby
 // allies. It spends the whole action and cannot grab as an opportunity attack.
 export function grabProneHero(b:Battle,hero:Character,a:Actor,r:Engine){
   const f=b.frame,ids=active(f.conditions);
-  if(!f.hp||!ids.has("prone")||ids.has("grappled")||hexDistance(b.position,a.position)!==1)return false;
+  if(!f.hp||!ids.has("prone")||ids.has("grappled")||hexDistance(b.position,a.position)!==1||
+    crossesForce(b,b.position,a.position))return false;
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(m.id!=="zombie"||!f.enemies.some(x=>x.id!==a.id&&x.currentHp&&hexDistance(x.position,b.position)<=2))return false;
   const str=getAbilityMod(m.abilityScores.str),dc=8+2+str;
   let success:boolean;
   if(b.rules.edition==="2024"){
-    const s=calculateSavingThrow(hero,"str"),d=calculateSavingThrow(hero,"dex");
+    const s=wildSave(b,"str")??calculateSavingThrow(hero,"str"),d=wildSave(b,"dex")??calculateSavingThrow(hero,"dex");
     const strength=s>=d||ids.has("restrained")||f.raging;
-    success=!r.save(hero.name,strength?"str":"dex",strength?s:d,dc,f.raging?
-      [...f.conditions,{id:"rage",name:"Rage",duration:1,source:hero.id}]:f.conditions);
-  }else success=cannotAct(ids)||abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,active(a.conditions))>defendGrip(b,hero,r);
+    const conditions=[...f.conditions];
+    if(f.raging)conditions.push({id:"rage",name:"Rage",duration:1,source:hero.id});
+    if(physicalChecks(b,hero).has("armor_penalty"))
+      conditions.push({id:"armor_penalty",name:"Untrained armor",duration:1,source:hero.id});
+    success=!partySave(b,hero,r,"player",hero.name,strength?"str":"dex",strength?s:d,dc,
+      conditions,0,strength?undefined:dangerSense(hero,b,true));
+  }else if(cannotAct(ids))success=true;
+  else{
+    const attack=abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??str,physicalChecks(b,hero,a));
+    success=attack>guidedTotal(b,r,hero.id,"player","Resist grapple",defendGrip(b,hero,r),attack);
+  }
   if(success)f.conditions.push({id:"grappled",name:"Grappled",source:a.id,duration:-1,saveDC:dc});
   r.events.push({kind:"effect",message:success?m.name+" grapples "+hero.name:hero.name+" avoids the grapple"});
   return true;
@@ -166,9 +194,10 @@ export function escapeGrip(b:Battle,hero:Character,r:Engine){
   if(!hold||!a)throw new RangeError("No enemy hold to escape");
   if(f.action||b.slots)throw new RangeError("Action already spent");
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
-  const result=defendGrip(b,hero,r);
+  const roll=defendGrip(b,hero,r);
   const preview=b.rules.edition==="2024";
-  const target=preview?hold.saveDC!:abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??getAbilityMod(m.abilityScores.str),active(a.conditions));
+  const target=preview?hold.saveDC!:abilityCheck(r,m.name+" · Athletics",m.skills?.athletics??getAbilityMod(m.abilityScores.str),physicalChecks(b,hero,a));
+  const result=guidedTotal(b,r,hero.id,"player","Escape grapple",roll,target+1);
   const free=preview?result>=target:result>target;
   if(free)f.conditions=f.conditions.filter(c=>c!==hold);
   f.action=true;

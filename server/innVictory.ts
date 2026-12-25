@@ -12,7 +12,7 @@ type Tx=Parameters<Parameters<typeof db.transaction>[0]>[0];
 // Called inside the same locked transaction as the winning command. Replayed
 // commands read the stored receipt before entering this function.
 export async function settleVictory(tx:Tx,hero:Character,b:Battle){
-  if(b.phase!=="won"||b.victory||b.frame.enemies.some(e=>e.currentHp))throw new RangeError("Invalid victory");
+  if(b.phase!=="won"||b.victory||b.rules.edition==="2014"&&b.burning?.length||b.frame.enemies.some(e=>e.currentHp))throw new RangeError("Invalid victory");
   const quests=(hero.activeQuests??[]) as ActiveQuest[];
   const quest=quests.find(q=>q.questId===b.quest);
   if(!quest)throw new RangeError("Quest is no longer active");
@@ -23,7 +23,7 @@ export async function settleVictory(tx:Tx,hero:Character,b:Battle){
     [session]=await tx.insert(thresholdSessions).values({characterId:hero.id,gold}).returning();
   }
   const slain=new Set((session.bossesSlain??[]) as string[]);
-  const enemies=b.monsters.map(m=>{
+  const enemies=b.monsters.filter(m=>!m.summoned).map(m=>{
     const entry=MONSTER_REGISTRY[m.template],isBoss=!!INN_BOSSES[m.template];
     if(isBoss)slain.add(m.template);
     return {name:m.name,cr:entry.challengeRating,xp:m.xp??entry.experiencePoints,isBoss};

@@ -1,0 +1,243 @@
+import type {Character} from "@shared/schema";
+import {hourMs,type InnVitals,type RestClock,type OngoingSpell} from "@shared/expedition";
+import type {Battle} from "@shared/rulesEngine/battle";
+import {active,cannotAct,type Status,type Trace} from "@shared/rulesEngine/resolution";
+import {calculateACWithBreakdown,getAbilityMod} from "@shared/combatStats";
+import {resolveCharacter} from "@shared/rulesEngine/character";
+import {applyMountWard,mountWardKey,mountedOptions} from "./mounted";
+import {innParty} from "@shared/innParty";
+import {MONSTER_REGISTRY} from "@shared/innMonsters";
+
+// Keep one spell record per cast. Recruits use their stable Inn identity,
+// never their party index, a summoned actor or a previous map coordinate.
+const names={
+  death_ward:"Death Ward",protection_from_poison:"Protection from Poison",beacon_of_hope:"Beacon of Hope",
+  guidance:"Guidance",resistance_cantrip:"Resistance",
+  armor_of_agathys:"Armor of Agathys",mage_armor:"Mage Armor",see_invisibility:"See Invisibility",mirror_image:"Mirror Image",
+  blur:"Blur",greater_invisibility:"Greater Invisibility",invisibility:"Invisibility",
+  stoneskin:"Stoneskin",shield_of_faith:"Shield of Faith",bless:"Bless"
+} satisfies Record<OngoingSpell["id"],string>;
+const focusLevels={beacon_of_hope:3,guidance:0,resistance_cantrip:0,blur:2,greater_invisibility:4,invisibility:2,stoneskin:4,shield_of_faith:1,bless:1};
+const needsFocus=(id:string):id is keyof typeof focusLevels=>Object.hasOwn(focusLevels,id);
+const validTier=(id:keyof typeof focusLevels,tier?:number)=>tier!==undefined&&
+  Number.isInteger(tier)&&(focusLevels[id]===0?tier===0:tier>=focusLevels[id]&&tier<=9);
+const canFocus=(f:Battle["frame"])=>f.hp>0&&!f.raging&&!cannotAct(active(f.conditions));
+type Id=keyof typeof names;
+const known=(id:string):id is Id=>Object.hasOwn(names,id);
+// An expiring or incomplete save must never recreate destroyed duplicates.
+// Only the casting action can grant a new set of three.
+function survives(c:{id:string;images?:number}){
+  return c.id!=="mirror_image"||c.images===1||c.images===2||c.images===3;
+}
+// Only the temporary HP from the original cast may travel. Never grant a
+// fresh pool from the spell tier or attach a depleted effect to other HP.
+function validArmor(tier?:number,temp?:number):temp is number{
+  return tier!==undefined&&Number.isInteger(tier)&&tier>=1&&tier<=9&&
+    temp!==undefined&&Number.isInteger(temp)&&temp>=1&&temp<=5*tier;
+}
+const recruits=new Set(innParty(1).map(a=>"companion-"+a.id));
+type TravelStatus=Status & {targets?:string[];temp?:number};
+const mountTarget=(id:string)=>typeof id==="string"&&/^mount:[a-zA-Z0-9:_ -]{1,80}$/.test(id);
+const ward=(id:string):id is "death_ward"|"protection_from_poison"=>id==="death_ward"||id==="protection_from_poison";
+function validTargets(id:Id,tier:number,targets?:string[]){
+  if(ward(id))return Number.isInteger(tier)&&tier>=(id==="death_ward"?4:2)&&tier<=9&&
+    (targets===undefined||Array.isArray(targets)&&targets.length===1&&(recruits.has(targets[0])||mountTarget(targets[0])));
+  if(targets===undefined)return true; // Legacy self-only effect.
+  const limit=id==="beacon_of_hope"?5:id==="bless"?tier+2:id==="invisibility"?tier-1:1;
+  return needsFocus(id)&&id!=="blur"&&Array.isArray(targets)&&targets.length>0&&
+    targets.length<=Math.min(limit,id==="beacon_of_hope"?5:4)&&new Set(targets).size===targets.length&&
+    targets.filter(mountTarget).length<=1&&
+    targets.every(t=>t==="player"||recruits.has(t)||id==="beacon_of_hope"&&mountTarget(t));
+}
+const roundMs=6000;
+// Show the current partial round, but never refund its elapsed time on exit.
+// Older battle records have only whole rounds.
+function combatTimer(ms:number){
+  const duration=Math.ceil(ms/roundMs),elapsedMs=duration*roundMs-ms;
+  return elapsedMs?{duration,elapsedMs}:{duration};
+}
+const timeLeft=(c:Status)=>c.duration*roundMs-(c.elapsedMs??0);
+export const gameMs=(clock:RestClock|undefined|null,worldMs:number)=>worldMs+(clock?.elapsedHours??0)*hourMs;
+
+function wardRecipient(b:Battle,hero:Character,id:string){
+  const m=b.mount;
+  // A living animal can retain a ward when it cannot be ridden. Still
+  // recheck the item against the sheet, including any fallen marker.
+  const resources=m?.stable?{wind:false,rages:0,lay:0,...b.resources,
+    features:{...b.resources?.features,["mount:damage:"+m.id]:0}}:b.resources;
+  return mountedOptions(hero,{rules:b.rules,resources}).some(item=>mountWardKey(item.id)===id);
+}
+
+// Protection from Poison lasts an hour, or two with Extended Spell.
+// Its neutralization happens on the cast only. Travel only carries the ward.
+function validProtection(c:Status){
+  const elapsed=c.elapsedMs??0;
+  return Number.isInteger(c.duration)&&c.duration>0&&c.duration<=1200&&
+    Number.isInteger(elapsed)&&elapsed>=0&&elapsed<roundMs;
+}
+
+export function leaveEffects(b:Battle,hero:Character,now:number,prior?:InnVitals|null):OngoingSpell[]{
+  if(b.rules.edition!=="2014")return [];
+  const f=b.frame,saved:OngoingSpell[]=[];
+  for(const c of f.conditions){
+    if(c.source!==hero.id||!known(c.id)||needsFocus(c.id)||!survives(c)||!(c.duration>0))continue;
+    if(c.id==="protection_from_poison"&&(!validProtection(c)||!validTargets(c.id,c.spellLevel??0)))continue;
+    const entry:OngoingSpell={id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c)};
+    if(c.id==="mirror_image")entry.images=c.images;
+    if(c.id==="armor_of_agathys"){
+      if(!validArmor(c.spellLevel,f.temp))continue;
+      entry.temp=f.temp;
+    }
+    saved.push(entry);
+  }
+  const mounts=b.mountWards?.filter(a=>a.conditions.length&&
+    wardRecipient(b,hero,a.id))??[];
+  for(const a of [...f.party??[],...mounts]){
+    if(!recruits.has(a.id)&&!mounts.includes(a)||b.deathSaves?.[a.id]?.dead)continue;
+    for(const c of a.conditions){
+      if(!ward(c.id)||c.source!==hero.id||!(c.duration>0)||!validTargets(c.id,c.spellLevel??0,[a.id]))continue;
+      if(c.id==="protection_from_poison"&&!validProtection(c))continue;
+      saved.push({id:c.id,spellLevel:c.spellLevel,until:now+timeLeft(c),targets:[a.id]});
+    }
+  }
+  // A dismissed recruit's clock continues in world time. A present one
+  // can lose the spell in combat, so never reapply its old ledger entry.
+  if(prior?.ongoing)for(const c of savedEffects(prior,now)){
+    const target=c.targets?.[0];
+    if(c.id==="protection_from_poison"&&target&&recruits.has(target)&&
+      !f.party.some(a=>a.id===target)&&!prior.allies?.[target]?.fallen?.dead)saved.push(c);
+  }
+  if(!f.focus||!canFocus(f))return saved;
+  const name=f.focus.spellName.toLowerCase(),tier=f.focus.spellLevel;
+  const id=name==="resistance"?"resistance_cantrip":name.replaceAll(" ","_");
+  if(!needsFocus(id)||!validTier(id,tier))return saved;
+  const linked=(c:Status)=>c.source===hero.id&&c.id===id&&c.duration!==0;
+  if(f.enemies.some(a=>a.conditions.some(linked)))return saved;
+  const targets:string[]=[];
+  let remaining=Infinity;
+  for(const a of [{id:"player",conditions:f.conditions},...f.party,...mounts]){
+    if(b.deathSaves?.[a.id]?.dead)continue;
+    for(const c of a.conditions.filter(linked)){
+      if(c.spellLevel!==tier||!Number.isInteger(c.duration)||c.duration<1)return saved;
+      targets.push(a.id);
+      remaining=Math.min(remaining,timeLeft(c));
+    }
+  }
+  if(!targets.length)return saved;
+  const group=targets.length===1&&targets[0]==="player"?undefined:targets;
+  if(validTargets(id,tier,group))saved.unshift({id,spellLevel:tier,until:now+remaining,
+    focus:true,...(group?{targets:group}:{})});
+  return saved;
+}
+
+function savedEffects(prior:InnVitals|null|undefined,now:number){
+  const live=(prior?.ongoing??[]).filter(c=>known(c.id)&&Number.isFinite(c.until)&&c.until>now&&survives(c)&&
+    validTargets(c.id,c.spellLevel??0,c.targets)&&
+    (c.id!=="protection_from_poison"||Number.isSafeInteger(c.until-now)&&c.until-now<=2*hourMs)&&
+    (c.id!=="armor_of_agathys"||validArmor(c.spellLevel,c.temp)));
+  // Never infer concentration from an orphan condition or choose arbitrarily
+  // between two contradictory saved spells. Old non-focus records still work.
+  const single=live.filter(c=>c.focus===true&&needsFocus(c.id)).length===1;
+  const singleArmor=live.filter(c=>c.id==="armor_of_agathys").length===1;
+  const uniqueWard=(entry:OngoingSpell)=>!ward(entry.id)||
+    live.filter(c=>c.id===entry.id&&c.targets?.[0]===entry.targets?.[0]).length===1;
+  return live.filter(uniqueWard).filter(c=>needsFocus(c.id)?single&&c.focus===true&&!!prior&&prior.hp>0&&
+    validTier(c.id,c.spellLevel):!c.focus&&(c.id!=="armor_of_agathys"||singleArmor));
+}
+
+export function carryEffects(v:InnVitals,prior:InnVitals|null|undefined,hero:Character,now:number){
+  const saved=savedEffects(prior,now).filter(c=>(!c.focus||v.hp>0)&&
+    (c.id!=="mage_armor"||!calculateACWithBreakdown(hero,"2014").armorType));
+  if(saved.length)v.ongoing=saved;
+  else delete v.ongoing;
+}
+
+// A field cast ends ordinary Invisibility on the caster alone. Replace
+// records instead of mutating them, as retries can still share the old rows.
+export function revealInField(v:InnVitals){
+  if(!v.ongoing?.some(c=>c.id==="invisibility"&&(!c.targets||c.targets.includes("player"))))return false;
+  v.ongoing=v.ongoing.flatMap(c=>{
+    if(c.id!=="invisibility")return [c];
+    const targets=c.targets?.filter(id=>id!=="player");
+    return targets?.length?[{...c,targets}]:[];
+  });
+  return true;
+}
+
+export function enterEffects(hero:Character,prior:InnVitals|null|undefined,now:number):TravelStatus[]{
+  return savedEffects(prior,now).map(c=>({
+    id:c.id,name:names[c.id],source:hero.id,spellLevel:c.spellLevel,...combatTimer(c.until-now),
+    ...(c.id==="armor_of_agathys"?{temp:c.temp}:{}),
+    ...(c.targets?{targets:[...c.targets]}:{}),...(c.id==="mirror_image"?{images:c.images}:{})
+  }));
+}
+
+// Called after appending the validated ledger entries, before initiative
+// effects. Remaining rounds live on the status, not the zone action counter.
+export function enterFocus(b:Battle,hero:Character,ongoing:TravelStatus[]){
+  const f=b.frame;
+  const available=(target:string)=>mountTarget(target)&&
+    wardRecipient(b,hero,target);
+  for(const c of ongoing){
+    if(!f.conditions.includes(c))continue;
+    if(c.id==="armor_of_agathys"){
+      const temp=c.temp;
+      delete c.temp;
+      if(b.rules.edition==="2014"&&f.temp===0&&c.source===hero.id&&c.duration>0&&validArmor(c.spellLevel,temp))
+        f.temp=temp;
+      else f.conditions=f.conditions.filter(s=>s!==c);
+      continue;
+    }
+    if(ward(c.id)){
+      const recipient=c.targets?.[0]??"player";
+      const valid=b.rules.edition==="2014"&&c.source===hero.id&&c.duration>0&&
+        (c.id!=="protection_from_poison"||validProtection(c))&&validTargets(c.id,c.spellLevel??0,c.targets)&&!b.deathSaves?.[recipient]?.dead;
+      delete c.targets;
+      if(!valid||recipient!=="player")f.conditions=f.conditions.filter(s=>s!==c);
+      if(valid&&available(recipient))applyMountWard(b,recipient,c);
+      else if(valid&&recipient!=="player")f.party.find(a=>a.id===recipient)?.conditions.push(c);
+      continue;
+    }
+    if(!needsFocus(c.id))continue;
+    const targets=c.targets;
+    delete c.targets;
+    const valid=b.rules.edition==="2014"&&!f.focus&&canFocus(f)&&c.source===hero.id&&
+      c.duration>0&&validTier(c.id,c.spellLevel)&&validTargets(c.id,c.spellLevel!,targets);
+    // The casting range does not restrict an existing spell. A missing
+    // recruit is never replaced with a different companion or the hero.
+    let applied=valid&&(!targets||targets.includes("player"));
+    if(!applied)f.conditions=f.conditions.filter(s=>s!==c);
+    if(!valid)continue;
+    for(const a of f.party){
+      if(!targets?.includes(a.id)||b.deathSaves?.[a.id]?.dead)continue;
+      a.conditions.push(applied?{...c}:c);
+      applied=true;
+    }
+    const mount=targets?.find(available);
+    if(mount&&c.id==="beacon_of_hope"){
+      applyMountWard(b,mount,applied?{...c}:c);
+      applied=true;
+    }
+    if(!applied)continue;
+    f.focus={spellName:names[c.id].toLowerCase(),spellLevel:c.spellLevel!,roundsCast:0};
+  }
+}
+
+// Armor replaces the base calculation, not a shield or other AC bonuses.
+// Re-evaluate from the locked sheet after equipment or form changes.
+export function syncMageArmor(b:Battle,hero:Character,events:Trace){
+  if(b.rules.edition!=="2014")return;
+  const armor=b.frame.conditions.find(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0);
+  if(!armor)return;
+  if(b.wild){
+    armor.mageArmorAC=13+getAbilityMod(MONSTER_REGISTRY[b.wild.form].abilityScores.dex);
+    return;
+  }
+  const sheet=resolveCharacter(hero).hero,ac=calculateACWithBreakdown(sheet,"2014");
+  if(ac.armorType){
+    b.frame.conditions=b.frame.conditions.filter(c=>c!==armor);
+    events.push({kind:"effect",message:"Mage Armor ends · armor equipped"});
+    return;
+  }
+  armor.mageArmorAC=13+getAbilityMod(sheet.dex)+ac.shieldBonus+ac.shieldMagicBonus+ac.otherBonuses;
+}

@@ -158,6 +158,7 @@ export function BG2GameHUD({
       {/* Bottom bar: Fixed at bottom, full width */}
       <div className="hud-bottom-h flex-shrink-0 pointer-events-auto relative">
         <BottomCommandBar
+          innAreas={!!combatState?.serverPhase&&combatState?.battleEdition==="2014"}
           character={{
             id: character.id,
             name: character.name,

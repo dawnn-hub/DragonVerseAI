@@ -137,6 +137,7 @@ export function getMaxSpellLevel(className: string, characterLevel: number): num
     case 'full':
       return FULL_CASTER_SPELL_LEVELS[level] || 0;
     case 'half':
+      if(className.toLowerCase()==='artificer'&&level===1)return 1;
       return HALF_CASTER_SPELL_LEVELS[level] || 0;
     case 'pact':
       return WARLOCK_SPELL_LEVELS[level] || 0;
@@ -322,6 +323,7 @@ export function getSpellSlots(className: string, characterLevel: number): Record
     case 'full':
       return FULL_CASTER_SPELL_SLOTS[level] || {};
     case 'half':
+      if(normalizedClass==='artificer'&&level===1)return {1:2};
       return HALF_CASTER_SPELL_SLOTS[level] || {};
     case 'pact': {
       const pactSlots = WARLOCK_SPELL_SLOTS[level];

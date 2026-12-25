@@ -22,6 +22,7 @@ export const XP_FOR_LEVEL: Record<number, number> = {
 };
 
 export const CLASS_HIT_DICE: Record<string, number> = {
+  artificer: 8,
   barbarian: 12,
   fighter: 10,
   paladin: 10,
@@ -99,6 +100,20 @@ export interface ClassFeature {
 }
 
 export const CLASS_FEATURES: Record<string, ClassFeature[]> = {
+  artificer:[
+    {level:1,name:"Magical Tinkering",description:"Use tools to give a small object a minor magical effect."},
+    {level:1,name:"Spellcasting",description:"Prepare artificer spells using Intelligence and cast with tools."},
+    {level:2,name:"Infuse Item",description:"Imbue compatible objects with learned infusions after a long rest."},
+    {level:3,name:"Artificer Specialist",description:"Choose a craft specialty."},
+    {level:3,name:"The Right Tool for the Job",description:"Create a temporary set of artisan’s tools."},
+    {level:6,name:"Tool Expertise",description:"Double proficiency on checks with proficient tools."},
+    {level:7,name:"Flash of Genius",description:"Use a reaction to aid a nearby check or saving throw."},
+    {level:10,name:"Magic Item Adept",description:"Attune to four items and craft common or uncommon magic items faster."},
+    {level:11,name:"Spell-Storing Item",description:"Place a spell effect in a weapon or focus for repeated use."},
+    {level:14,name:"Magic Item Savant",description:"Attune to five items and bypass certain item restrictions."},
+    {level:18,name:"Magic Item Master",description:"Attune to six items."},
+    {level:20,name:"Soul of Artifice",description:"Attuned items bolster saves. End an infusion to survive a lethal hit."}
+  ],
   fighter: [
     { name: "Fighting Style", level: 1, description: "You adopt a particular style of fighting as your specialty." },
     { name: "Second Wind", level: 1, description: "You have a limited well of stamina that you can draw on to protect yourself from harm. You can use a bonus action to regain hit points equal to 1d10 + your fighter level. Once you use this feature, you must finish a short or long rest before you can use it again." },
@@ -288,6 +303,7 @@ export interface SubclassOption {
 }
 
 export const SUBCLASS_SELECTION_LEVEL: Record<string, number> = {
+  artificer:3,
   barbarian: 3,
   bard: 3,
   cleric: 1,
@@ -303,6 +319,12 @@ export const SUBCLASS_SELECTION_LEVEL: Record<string, number> = {
 };
 
 export const SUBCLASS_OPTIONS: Record<string, SubclassOption[]> = {
+  artificer:[{id:"alchemist",name:"Alchemist",description:"Specialize in elixirs, restoration and alchemical damage.",features:[
+    {name:"Experimental Elixir",level:3,description:"Brew an elixir after a long rest or expend spell slots for more."},
+    {name:"Alchemical Savant",level:5,description:"Improve one qualifying healing or damage roll when casting with alchemist’s supplies."},
+    {name:"Restorative Reagents",level:9,description:"Elixirs also grant temporary hit points."},
+    {name:"Chemical Mastery",level:15,description:"Resist acid and poison damage and become immune to poisoning."}
+  ]}],
   barbarian: [
     {
       id: "berserker",
@@ -671,7 +693,9 @@ export function getSubclassOptions(characterClass: string): SubclassOption[] {
 
 export function getSubclassById(characterClass: string, subclassId: string): SubclassOption | null {
   const options = getSubclassOptions(characterClass);
-  return options.find(s => s.id === subclassId) || null;
+  const slug=(text:string)=>text.toLowerCase().replace(/[^a-z0-9]+/g,"");
+  const id=slug(subclassId);
+  return options.find(s=>slug(s.id)===id||slug(s.name)===id)??null;
 }
 
 export function getSubclassFeaturesAtLevel(characterClass: string, subclassId: string, level: number): SubclassFeature[] {

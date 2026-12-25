@@ -803,7 +803,7 @@ export const MONSTER_REGISTRY: Record<string, MonsterRegistryEntry> = {
 // Original low-threat quest variants for adventurers travelling without a party.
 // Use a separate template ID so the bestiary and XP ledger retain the variant.
 export const QUEST_VARIANTS: Record<string,string> = {
-  spiderling:"spider", goblin_scout:"goblin", battered_armor:"skeleton", cave_rat:"wolf"
+  mage:"bandit", spiderling:"spider", goblin_scout:"goblin", battered_armor:"skeleton", cave_rat:"wolf"
 };
 for (const [id, name, attack, type] of [
   ["spiderling","Giant Spider Hatchling","Bite","beast"],
@@ -848,7 +848,7 @@ export function getAllMonsterIds(): string[] {
   return Object.keys(MONSTER_REGISTRY);
 }
 
-export function convertRegistryToCombatEnemy(id: string): {
+export function convertRegistryToCombatEnemy(id: string, monster:MonsterRegistryEntry|undefined=MONSTER_REGISTRY[id]): {
   templateId: string;
   name: string;
   maxHp: number;
@@ -867,7 +867,6 @@ export function convertRegistryToCombatEnemy(id: string): {
   conditionImmunities: string[];
   skipCreatureTypeDefaults: boolean;
 } | undefined {
-  const monster = MONSTER_REGISTRY[id];
   if (!monster) return undefined;
 
   return {

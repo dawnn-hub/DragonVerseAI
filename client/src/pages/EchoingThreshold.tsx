@@ -1,10 +1,21 @@
+import {weaponProfile} from "@shared/combatStats";
+import {inArea} from "@shared/rulesEngine/area";
+import {crossesWall,spellLight} from "@shared/rulesEngine/cover";
+import {ReadyMenu,ZoneAim} from "@/components/InnSpellTiming";
+import {InnLayOnHands} from "@/components/InnLayOnHands";
+import {InnFeatureChoices} from "@/components/InnFeatureChoices";
+import {songDie,sing} from "@shared/rulesEngine/songOfRest";
+import {ageClock,type InnVitals} from "@shared/expedition";
+
+import {resolveCharacter} from "@shared/rulesEngine/character";
+import {summonForm} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY as innBestiary} from "@shared/innMonsters";
 import {INN_BOSSES} from "@shared/innBosses";
 import {BattleLink} from "@/lib/BattleLink";
 import {approach,currentSpeed,dragCost,type Battle,type Command} from "@shared/rulesEngine/battle";
 import {QUEST_TEMPLATES as innQuests,type QuestTemplate,type ZoneTemplate,type QuestObjective,type QuestReward} from "@shared/innQuests";
 import {getSpellByName} from "@shared/data/spellRegistry";
-import {nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
+import {innGroundAim,nextCast,spellBudget,projectileCount,type CastHistory} from "@shared/rulesEngine/casting";
 import {RollSharing} from "@/components/RollSharing";
 import type {StrikeResult} from "@shared/rulesEngine/strike";
 import {getRageUses} from "@shared/data/classAbilityRegistry";
@@ -13,8 +24,9 @@ import {effectiveAC,active, cannotAct, createResolver, damageType as typedDamage
 import {BUFF_REGISTRY} from "@shared/data/buffRegistry";
 import {getRacialTraits} from "@shared/schema";
 import {calculateSavingThrow as heroSave} from "@shared/combatStats";
-import { castTier, hitDie, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
-import { useState, useEffect, useCallback, useRef } from "react";
+import {hitDice} from "@shared/rulesEngine/hitDice";
+import { castTier, hourMs, restWindow, restMember, type RestClock } from "@shared/expedition";
+import { useMemo, useState, useEffect, useCallback, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -83,7 +95,7 @@ import { useRestMechanics } from "@/hooks/useRestMechanics";
 import { convertQuestTemplateToQuestBlock } from "@/lib/questAdapter";
 import type { QuestEvent } from "@/lib/QuestOrchestrator";
 import { BossPhaseController, type BossPhaseEvent, type ArenaModification, type BossActiveEffect } from "@/lib/BossPhaseController";
-import type { BossSpec } from "@shared/questSchema";
+import {BOSS_SPECS} from "@shared/innBossSpecs";
 import { VFXManager } from "@/lib/VFXManager";
 import { SceneLayerManager, type ZoneType } from "@/lib/SceneLayerManager";
 import { VisualSceneComposer, type BiomeType as ComposerBiomeType } from "@/lib/VisualSceneComposer";
@@ -286,18 +298,40 @@ interface CombatEnemy {
 }
 
 interface CombatState {
+  foePhase?:Battle["boss"];
+  choices?:Battle["choices"];
+  features?:Battle["features"];
+  wild?:Battle["wild"];
+  cunning?:boolean;
+  usedResources?:Battle["resources"];
+  battleEdition?:Battle["rules"]["edition"];
+  smite?:Battle["smite"];
+  stepSources?:Battle["stepSources"];
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
   ready?:Battle["ready"];
+  dispelTargets?:Battle["dispelTargets"];
+  counter?:Battle["counter"];
+  guardTiers?:Battle["guardTiers"];
+  spellZone?:Battle["spellZone"];
+  distantSpell?:boolean;
+  quickenedSpell?:boolean;
+  iceStorms?:Battle["iceStorms"];
+  slowCasts?:Battle["slowCasts"];
+  readyOptions?:Battle["readyOptions"];
   victory?:Battle["victory"];
   grip?:Battle["grip"];
   dragExtra?:number;
   sight?:Battle["sight"];
+  summons?:Battle["summons"];
+  mount?:Battle["mount"];
+  mounts?:Battle["mounts"];
   pendingHit?:Battle["pending"];
   opportunity?:Battle["opportunity"];
   casts?:CastHistory;
   battle:string;
   attacksUsed?:number;
+  loadingShot?:boolean;
   sneakUsed?:boolean;
   enemies: CombatEnemy[];
   turnOrder: { id: string; type: "player" | "enemy" | "companion"; initiative: number }[];
@@ -586,6 +620,7 @@ function buildEncounterMonstersFromRegistry(): Record<string, Omit<CombatEnemy, 
     }
   }
   
+  result.mage=convertRegistryToCombatEnemy("mage",innBestiary.mage);
   return result;
 }
 
@@ -632,249 +667,7 @@ function getScaledCompanions(level:number){
 
 
 
-const BOSS_SPECS: Record<string, BossSpec> = {
-  "echo-spider-queen": {
-    monsterId: "echo-spider-queen",
-    name: "Echo Spider Queen",
-    cr: 5,
-    phases: [
-      {
-        hpThreshold: 100,
-        name: "Hunting Phase",
-        abilities: ["Venomous Bite", "Web Blast"],
-        visualChanges: {},
-        behaviorModifiers: { aggressiveness: 5, preferredRange: "melee", targetPriority: "random" }
-      },
-      {
-        hpThreshold: 50,
-        name: "Frenzied Phase",
-        abilities: ["Venomous Bite", "Web Blast", "Spawn Spiderling"],
-        visualChanges: { scale: 1.1, tint: "#8b0000", arenaModification: "web_floor" },
-        behaviorModifiers: { aggressiveness: 8, preferredRange: "mixed", targetPriority: "lowest_hp" }
-      }
-    ],
-    lairActions: [
-      {
-        name: "Web Eruption",
-        description: "Webs erupt from the ground, restraining creatures",
-        triggerCondition: "turn_count",
-        triggerValue: 3,
-        cooldown: 2,
-        effect: { type: "terrain", areaShape: "sphere", areaSize: 15, saveDC: 14, saveType: "DEX" },
-        visualEffect: "web_burst"
-      }
-    ],
-    legendaryActions: [
-      { name: "Spawn Spiderling", cost: 1, description: "Summons a Giant Spider nearby", effect: "summon:spider:1" },
-      { name: "Poisonous Spit", cost: 1, description: "Ranged poison attack", effect: "damage:2d6+3:poison:30" },
-      { name: "Web Trap", cost: 2, description: "Restrains and damages the target", effect: "damage:1d8+4:bludgeoning:restrained" }
-    ],
-    arenaRequirements: { minSize: 6, maxSize: 10, shape: "circular", features: [{ type: "pillar", count: 4, placement: "corners", destructible: false }], entranceCount: 1, escapeRoutes: false },
-    lootTable: ["rare", "rare", "uncommon"],
-    dialogueOnEngage: "You dare enter my web? Foolish prey!",
-    dialogueOnDefeat: "My children... will avenge me..."
-  },
-  "ironclad-warlord": {
-    monsterId: "ironclad-warlord",
-    name: "Ironclad Warlord",
-    cr: 6,
-    phases: [
-      {
-        hpThreshold: 100,
-        name: "Commander Phase",
-        abilities: ["Greataxe Cleave", "Shield Bash", "War Cry"],
-        visualChanges: {},
-        behaviorModifiers: { aggressiveness: 6, preferredRange: "melee", targetPriority: "highest_threat" }
-      },
-      {
-        hpThreshold: 50,
-        name: "Berserker Phase",
-        abilities: ["Greataxe Cleave", "Brutal Strike", "Whirlwind Attack"],
-        visualChanges: { scale: 1.15, tint: "#ff4500", arenaModification: "fire_floor" },
-        behaviorModifiers: { aggressiveness: 10, preferredRange: "melee", targetPriority: "random" }
-      }
-    ],
-    lairActions: [
-      {
-        name: "War Drums",
-        description: "War drums thunder, empowering allies",
-        triggerCondition: "initiative_20",
-        cooldown: 3,
-        effect: { type: "debuff", areaShape: "sphere", areaSize: 30, saveDC: 14, saveType: "WIS" },
-        visualEffect: "war_drums"
-      }
-    ],
-    legendaryActions: [
-      { name: "War Cry", cost: 1, description: "Allies gain +2 to hit", effect: "buff:inspired:1" },
-      { name: "Brutal Strike", cost: 1, description: "A devastating blow", effect: "damage:2d8+5:slashing:5" },
-      { name: "Whirlwind Attack", cost: 2, description: "Attacks all adjacent enemies", effect: "damage:3d6+5:slashing:aoe" }
-    ],
-    arenaRequirements: { minSize: 5, maxSize: 8, shape: "rectangular", features: [], entranceCount: 2, escapeRoutes: true },
-    lootTable: ["rare", "uncommon", "uncommon"],
-    dialogueOnEngage: "Finally, a worthy challenge!",
-    dialogueOnDefeat: "A... warrior's death... I accept..."
-  },
-  "vampire-spawn": {
-    monsterId: "vampire-spawn",
-    name: "Vampire Spawn",
-    cr: 5,
-    phases: [
-      {
-        hpThreshold: 100,
-        name: "Stalking Phase",
-        abilities: ["Claws", "Bite"],
-        visualChanges: {},
-        behaviorModifiers: { aggressiveness: 4, preferredRange: "melee", targetPriority: "highest_threat" }
-      },
-      {
-        hpThreshold: 50,
-        name: "Feeding Frenzy",
-        abilities: ["Claws", "Bite", "Life Drain"],
-        visualChanges: { tint: "#660000", arenaModification: "blood_mist" },
-        behaviorModifiers: { aggressiveness: 7, preferredRange: "melee", targetPriority: "lowest_hp" }
-      },
-      {
-        hpThreshold: 25,
-        name: "Desperate Phase",
-        abilities: ["Bite", "Life Drain", "Charm Gaze"],
-        visualChanges: { scale: 0.9, tint: "#330000" },
-        behaviorModifiers: { aggressiveness: 3, preferredRange: "ranged", targetPriority: "lowest_hp" }
-      }
-    ],
-    lairActions: [
-      {
-        name: "Darkness Falls",
-        description: "Magical darkness spreads through the area",
-        triggerCondition: "hp_threshold",
-        triggerValue: [50, 25],
-        cooldown: 1,
-        effect: { type: "terrain", areaShape: "sphere", areaSize: 30, saveDC: 13, saveType: "CON" },
-        visualEffect: "darkness_spread"
-      }
-    ],
-    legendaryActions: [
-      { name: "Move", cost: 1, description: "Moves up to half speed without provoking", effect: "move:15" },
-      { name: "Life Drain", cost: 2, description: "Drains life, healing the vampire", effect: "damage:2d6+3:necrotic:heal" },
-      { name: "Charm Gaze", cost: 2, description: "Target must save or lose next action", effect: "control:charmed:1" }
-    ],
-    arenaRequirements: { minSize: 6, maxSize: 10, shape: "throne", features: [{ type: "interactive", count: 1, placement: "center", destructible: false }], entranceCount: 1, escapeRoutes: false },
-    lootTable: ["rare", "rare", "uncommon"],
-    dialogueOnEngage: "Your blood smells... delicious.",
-    dialogueOnDefeat: "The hunger... finally ends..."
-  },
-  "storm-myrmidon": {
-    monsterId: "storm-myrmidon",
-    name: "Storm Myrmidon",
-    cr: 7,
-    phases: [
-      {
-        hpThreshold: 100,
-        name: "Gathering Storm",
-        abilities: ["Thunder Slam", "Lightning Strike"],
-        visualChanges: {},
-        behaviorModifiers: { aggressiveness: 5, preferredRange: "mixed", targetPriority: "random" }
-      },
-      {
-        hpThreshold: 66,
-        name: "Tempest Unleashed",
-        abilities: ["Thunder Slam", "Lightning Strike", "Static Shock"],
-        visualChanges: { scale: 1.1, tint: "#00bfff", arenaModification: "lightning_floor" },
-        behaviorModifiers: { aggressiveness: 7, preferredRange: "ranged", targetPriority: "highest_threat" }
-      },
-      {
-        hpThreshold: 33,
-        name: "Eye of the Storm",
-        abilities: ["Lightning Strike", "Thunderclap", "Gust of Wind"],
-        visualChanges: { scale: 1.2, tint: "#1e90ff", arenaModification: "storm_vortex" },
-        behaviorModifiers: { aggressiveness: 9, preferredRange: "mixed", targetPriority: "lowest_hp" }
-      }
-    ],
-    lairActions: [
-      {
-        name: "Chain Lightning",
-        description: "Lightning arcs between creatures",
-        triggerCondition: "turn_count",
-        triggerValue: 2,
-        cooldown: 2,
-        effect: { type: "damage", damageDice: "3d6", damageType: "lightning", areaShape: "line", areaSize: 40, saveDC: 15, saveType: "DEX" },
-        visualEffect: "chain_lightning"
-      }
-    ],
-    legendaryActions: [
-      { name: "Static Shock", cost: 1, description: "Lightning chains to nearby foes", effect: "damage:1d8+4:lightning:30" },
-      { name: "Gust of Wind", cost: 1, description: "Pushes target back 2 hexes", effect: "control:push:10" },
-      { name: "Thunderclap", cost: 3, description: "Massive AoE thunder damage", effect: "damage:3d6+4:thunder:aoe" }
-    ],
-    arenaRequirements: { minSize: 7, maxSize: 12, shape: "circular", features: [{ type: "pillar", count: 4, placement: "ring", destructible: true }], entranceCount: 1, escapeRoutes: true },
-    lootTable: ["rare", "rare", "rare"],
-    dialogueOnEngage: "The storm answers to none but me!",
-    dialogueOnDefeat: "The tempest... subsides..."
-  },
-  "threshold-overlord": {
-    monsterId: "threshold-overlord",
-    name: "Threshold Overlord",
-    cr: 15,
-    phases: [
-      {
-        hpThreshold: 100,
-        name: "Reality Anchor",
-        abilities: ["Void Tendril", "Reality Tear"],
-        visualChanges: {},
-        behaviorModifiers: { aggressiveness: 5, preferredRange: "ranged", targetPriority: "highest_threat" }
-      },
-      {
-        hpThreshold: 75,
-        name: "Dimensional Rift",
-        abilities: ["Void Tendril", "Reality Tear", "Psychic Scream"],
-        visualChanges: { scale: 1.1, tint: "#4b0082", arenaModification: "void_rifts" },
-        behaviorModifiers: { aggressiveness: 6, preferredRange: "mixed", targetPriority: "healers" }
-      },
-      {
-        hpThreshold: 50,
-        name: "Eldritch Ascension",
-        abilities: ["Reality Tear", "Psychic Scream", "Summon Echo", "Warp Reality"],
-        visualChanges: { scale: 1.2, tint: "#800080", arenaModification: "reality_fracture" },
-        behaviorModifiers: { aggressiveness: 8, preferredRange: "mixed", targetPriority: "lowest_hp" }
-      },
-      {
-        hpThreshold: 25,
-        name: "Final Form",
-        abilities: ["Reality Tear", "Psychic Scream", "Consume Essence", "Warp Reality"],
-        visualChanges: { scale: 1.4, tint: "#ff00ff", arenaModification: "void_collapse" },
-        behaviorModifiers: { aggressiveness: 10, preferredRange: "melee", targetPriority: "random" }
-      }
-    ],
-    lairActions: [
-      {
-        name: "Reality Warp",
-        description: "The arena shifts and warps",
-        triggerCondition: "phase_change",
-        cooldown: 1,
-        effect: { type: "terrain", areaShape: "custom", areaSize: 60, saveDC: 17, saveType: "WIS" },
-        visualEffect: "reality_warp"
-      },
-      {
-        name: "Void Pulse",
-        description: "A pulse of void energy damages all",
-        triggerCondition: "hp_threshold",
-        triggerValue: [75, 50, 25],
-        cooldown: 1,
-        effect: { type: "damage", damageDice: "4d6", damageType: "psychic", areaShape: "sphere", areaSize: 30, saveDC: 17, saveType: "INT" },
-        visualEffect: "void_pulse"
-      }
-    ],
-    legendaryActions: [
-      { name: "Eldritch Blast", cost: 1, description: "Beam of void energy", effect: "damage:2d10+6:force:120" },
-      { name: "Summon Echo", cost: 2, description: "Summons a shadow duplicate", effect: "summon:shadow:1" },
-      { name: "Warp Reality", cost: 2, description: "Teleports and disorients all nearby", effect: "control:confused:1" },
-      { name: "Consume Essence", cost: 3, description: "Life drain that heals the Overlord", effect: "damage:4d6+6:necrotic:heal" }
-    ],
-    arenaRequirements: { minSize: 8, maxSize: 14, shape: "throne", features: [{ type: "pillar", count: 6, placement: "ring", destructible: true }, { type: "interactive", count: 1, placement: "center", destructible: false }], entranceCount: 1, escapeRoutes: false },
-    lootTable: ["legendary", "rare", "rare", "rare"],
-    dialogueOnEngage: "You stand at the threshold of oblivion. There is no turning back.",
-    dialogueOnDefeat: "The threshold... closes... but another... will open..."
-  }
-};
+
 
 const THEME_ENCOUNTERS: Record<string, string[]> = {
   forest: ["wolf", "goblin", "bugbear"],
@@ -1698,7 +1491,7 @@ async function purchaseItem(characterId: string, itemName: string, price: number
 const liveDie=(sides:number)=>1+Math.floor(Math.random()*sides);
 const status=(id:string)=>({id,name:id,duration:1,source:"action"});
 function monsterSave(enemy:CombatEnemy,ability:string){
-  const m=MONSTER_REGISTRY[enemy.templateId??""];
+  const m=innBestiary[enemy.templateId??""];
   const key=ability.toLowerCase() as keyof MonsterRegistryEntry["abilityScores"];
   return m?.savingThrows?.[key]??getAbilityMod(m?.abilityScores[key]??10);
 }
@@ -1714,15 +1507,19 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,victory:b.victory,serverPhase:b.phase,sight:b.sight,walkSpeed:currentSpeed(b),ready:b.ready,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,quickenedSpell:b.effects?.["arcane:metamagic"]===1,distantSpell:b.effects?.["arcane:metamagic"]===2,iceStorms:b.iceStorms,slowCasts:b.slowCasts,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),summons:b.summons,mount:b.mount,mounts:b.mounts,pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
     playerIsRaging:f.raging,playerRageTurnsRemaining:f.rageTurns??0,playerConcentration:f.focus,casts:f.casts,
     playerCombatPosition:b.position,playerMovementUsed:b.movement,playerIsDodging:!!f.dodge,
-    playerActionUsed:f.action,playerBonusUsed:f.bonus,playerHasUsedReaction:!!b.reacted,attacksUsed:b.slots,sneakUsed:b.sneak,
-    combatLog:[...state.combatLog,...lines],enemies:state.enemies.map(e=>actor(e)),
-    companions:state.companions?.map(c=>{
+    playerActionUsed:f.action,playerBonusUsed:f.bonus,playerHasUsedReaction:!!b.reacted,attacksUsed:b.slots,loadingShot:b.loadingShot,sneakUsed:b.sneak,
+    combatLog:[...state.combatLog,...lines],enemies:b.monsters.map((m,i)=>{
+      const e=state.enemies.find(x=>x.id===m.id)??createCombatEnemy(BOSS_MONSTERS[m.template]??ENCOUNTER_MONSTERS[m.template],
+        m.id,f.enemies[i].position,b.initiative.combatants.find(a=>a.id===m.id)!.initiative);
+      return actor(m.id===b.boss?.id?{...e,phase:b.boss.phase,legendaryActionsRemaining:b.boss.points}:e);
+    }),
+    companions:[...(state.companions??[]).filter(c=>!c.id.startsWith("summon-")).map(c=>{
       const updated=actor(c);
       const resources=b.partyResources[c.id];
       const classResources={...c.classResources};
@@ -1731,7 +1528,15 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
         [tier,{...slot,used:resources.used[tier]??0}]));
       return {...updated,isUnconscious:!updated.currentHp,spellSlots,classResources,
         deathSaves:b.deathSaves?.[c.id]??{successes:0,failures:0,stable:false}};
-    })};
+    }),...f.party.filter(a=>b.summons?.ids.includes(a.id)).map((a):CombatCompanion=>{
+      const m=summonForm(b.summons!.beast),turn=b.initiative.combatants.find(t=>t.id===a.id)!;
+      return {...a,name:turn.name,class:"Beast",role:"striker",level:1,maxHp:turn.maxHp??m.hitPoints,ac:m.armorClass,
+        initiative:turn.initiative,isActive:a.currentHp>0,abilityScores:m.abilityScores,speed:m.speed.walk,
+        attacks:m.attacks.map(w=>({name:w.name,damage:w.damage,toHit:w.toHit})),portrait:m.portraitPath??"",
+        actionUsed:false,bonusActionUsed:false,reactionUsed:!!b.spentReactions?.includes(a.id),movementRemaining:0,
+        hasDisengaged:false,hasDodged:false,isUnconscious:!a.currentHp,deathSaves:{successes:0,failures:0,stable:false},
+        spellSlots:{},knownCantrips:[],preparedSpells:[],classResources:{},extraAttacksRemaining:0};
+    })]};
 }
 export default function EchoingThreshold() {
   const { id } = useParams<{ id: string }>();
@@ -1753,7 +1558,8 @@ export default function EchoingThreshold() {
     attacker:string;attack:string;total:number;ac:number;critical:boolean;shield:number|null;dodge:boolean;
   }|null>(null);
 
-  const [volley,setVolley]=useState<{battle:string;round:number;spell:string;tier:number;targets:string[]}|null>(null);
+  const [blast,setBlast]=useState<{battle:string;round:number;names:string[];command:Extract<Command,{kind:"cast"}>}|null>(null);
+  const [volley,setVolley]=useState<{battle:string;round:number;spell:string;tier:number;hold?:boolean;targets:string[]}|null>(null);
   const [turnBusy,setTurnBusy]=useState(false);
   const [turnError,setTurnError]=useState("");
   const prompt=turnBusy?null:combatState?.pendingHit??localPrompt;
@@ -1771,17 +1577,32 @@ export default function EchoingThreshold() {
       className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
       <h2 id="reaction-label" className="text-xl font-serif text-amber-300">Use your reaction?</h2>
       {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
-      <p className="my-3">{prompt.attacker} · {prompt.attack} · {prompt.total} vs AC {prompt.ac}
-        {prompt.critical?" · Critical hit":" · Hit"}</p>
-      <p className="text-sm text-stone-300 mb-4">Damage hasn’t been rolled. You regain your reaction at the start of your turn.</p>
+      <p className="my-3">{prompt.attacker} · {prompt.attack}{prompt.ac>0&&<> · {prompt.total} vs AC {prompt.ac}
+        {prompt.critical?" · Critical hit":" · Hit"}</>}</p>
+      <p className="text-sm text-stone-300 mb-4">{combatState?.pendingHit?.rebuke?"Damage has been applied.":"Damage hasn’t been rolled."} You regain your reaction at the start of your turn.</p>
       <div className="grid gap-2">
+        {combatState?.pendingHit?.duelist&&<Button onClick={()=>void advanceServer({kind:"react",choice:"duelist"})}>
+          Defensive Duelist · +{combatState.pendingHit.duelist} AC against this hit
+        </Button>}
+        {combatState?.pendingHit?.deflect&&<Button onClick={()=>void advanceServer({kind:"react",choice:"deflect"})}>
+          Deflect Missiles · Reduce damage
+        </Button>}
+        {combatState?.pendingHit?.returnMissile&&<Button onClick={()=>void advanceServer({kind:"react",choice:"return"})}>
+          Deflect and return to attacker · 1 ki only if caught
+        </Button>}
+        {combatState?.pendingHit?.innateRebuke&&<Button onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier:2,innate:true})}>
+          Infernal Legacy · 3d10 fire · Once per long rest
+        </Button>}
+        {combatState?.pendingHit?.rebuke?.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier})}>
+          Hellish Rebuke · Slot {tier} · {tier+1}d10 fire
+        </Button>)}
         {prompt.shield&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("shield")}>
           Shield · Spend a level {prompt.shield} slot<br/>Block this hit and gain +5 AC until your turn
         </button>}
         {prompt.dodge&&<button className="rounded border border-amber-600 p-3 hover:bg-amber-900" onClick={()=>chooseReaction("dodge")}>
           Uncanny Dodge · Halve this attack’s damage
         </button>}
-        <button className="rounded p-2 hover:bg-stone-800" onClick={()=>chooseReaction("pass")}>Take the hit · Keep reaction</button>
+        <button className="rounded p-2 hover:bg-stone-800" onClick={()=>chooseReaction("pass")}>{combatState?.pendingHit?.rebuke?"Pass · Keep reaction":"Take the hit · Keep reaction"}</button>
       </div>
     </dialog>
   );
@@ -2134,9 +1955,14 @@ export default function EchoingThreshold() {
 
   const session = data?.session;
   const character = data?.character;
+  const hudCharacter=useMemo(()=>{
+    if(!character?.spells)return character;
+    const {max,used}=spellBudget(character,rules.edition);
+    return {...character,spells:{...character.spells,slotsMax:max,slotsUsed:used}};
+  },[character,rules.edition]);
 
   // The inn and exploration screens outlive individual combat states.
-  type Expedition = RestClock & {wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
+  type Expedition = RestClock & {wakeHours?:number;spentByDie?:Record<string,number>;rest?:string;features?:Record<string,number>;ki?:number;relentless?:number;freeSmite?:boolean;spentItems?:string[];winds?:number;surges?:number;endurance?:boolean;wind?:boolean;rages?:number;lay?:number;hp?:number; spent:number; companions:Record<string,CombatCompanion>; spentByNpc:Record<string,number>};
   const saveKey = "threshold-party-v1:" + id;
   const [expedition, setExpedition] = useState<Expedition>(() => {
     try { const saved = sessionStorage.getItem(saveKey); if (saved) return JSON.parse(saved); } catch {}
@@ -2147,8 +1973,8 @@ export default function EchoingThreshold() {
   }, [saveKey, expedition]);
   useEffect(() => {
     if (!combatState) return;
-    setExpedition(old => ({...old, hp:combatState.playerCurrentHp,
-      companions:{...old.companions, ...Object.fromEntries((combatState.companions ?? []).map(c=>[c.id, structuredClone(c)]))}}));
+    setExpedition(old => ({...old,...combatState.usedResources, hp:combatState.wild?.hp??combatState.playerCurrentHp,
+      companions:{...old.companions, ...Object.fromEntries((combatState.companions ?? []).filter(c=>!c.id.startsWith("summon-")).map(c=>[c.id, structuredClone(c)]))}}));
   }, [combatState]);
   const createCombatCompanion = (...args:Parameters<typeof freshCompanion>) => {
     const next = freshCompanion(...args);
@@ -2157,6 +1983,12 @@ export default function EchoingThreshold() {
     return {...next, deathSaves:last.deathSaves, currentHp:Math.min(last.currentHp,next.maxHp), isUnconscious:last.currentHp<=0,
       isActive:last.currentHp>0, spellSlots:structuredClone(last.spellSlots), classResources:structuredClone(last.classResources)};
   };
+  const [recoverySlots,setRecoverySlots]=useState<number[]|null>(null);
+  const [song,setSong]=useState(0);
+  const [triggerFeet,setTriggerFeet]=useState(10);
+  const [respondToAttack,setRespondToAttack]=useState(false);
+  const readyTrigger=combatState?.battleEdition==="2014"&&respondToAttack?"afterAttack" as const:undefined;
+  const [layOpen,setLayOpen]=useState(false);
   const [spendingDice,setSpendingDice]=useState(false);
   useEffect(()=>{
     const update=()=>setGameTime(getGameTimeFromReal(Date.now()+(expedition.elapsedHours??0)*hourMs/GAME_TIME_SCALE));
@@ -2164,24 +1996,58 @@ export default function EchoingThreshold() {
     const timer=setInterval(update,10000);
     return ()=>clearInterval(timer);
   },[expedition.elapsedHours]);
+  const expeditionResources={features:expedition.features,ki:expedition.ki,relentless:expedition.relentless,freeSmite:expedition.freeSmite,spentItems:expedition.spentItems,winds:expedition.winds,surges:expedition.surges,endurance:expedition.endurance,lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind};
+  const {data:ledger,refetch:refreshLedger}=useQuery<{resources:Battle["resources"];vitals?:InnVitals;clock:RestClock;active:string|null}>({
+    queryKey:["inn-recovery",id],enabled:!!id&&gameMode==="inn",staleTime:0,refetchOnMount:"always",
+    queryFn:async()=>{
+      const response=await fetch("/api/threshold/"+id+"/recovery",{cache:"no-store"});
+      if(!response.ok)throw Error("Could not retrieve Inn resources");
+      return response.json();
+    }
+  });
+  useEffect(()=>{
+    if(ledger?.resources&&!combatState&&gameMode==="inn")
+      setExpedition(old=>({...old,...ledger.resources,...ledger.clock,...ledger.vitals,...restoreAllies(old,ledger.vitals),rest:ledger.vitals?.rest}));
+  },[ledger,character?.level]);
+  function restoreAllies(old:Expedition,vitals?:InnVitals){
+    const companions={...old.companions},spentByNpc={...old.spentByNpc};
+    if(character&&vitals?.allies){
+      for(const npc of getScaledCompanions(character.level)){
+        const id="companion-"+npc.id,record=vitals.allies[id];
+        if(!record)continue;
+        const base=freshCompanion(npc,{q:0,r:0},0);
+        for(const [tier,slot] of Object.entries(base.spellSlots))slot.used=record.used[tier]??0;
+        if(record.wind&&base.classResources.secondWind)base.classResources.secondWind.current=0;
+        companions[id]={...base,currentHp:Math.min(record.hp,base.maxHp),isActive:record.hp>0,
+          isUnconscious:!record.hp,deathSaves:record.fallen??base.deathSaves};
+        spentByNpc[id]=record.spent;
+      }
+    }
+    return {companions,spentByNpc,wakeHours:vitals?.wakeHours};
+  }
   const checkRest=(long:boolean)=>{
     if(combatState||opening)return "Finish the encounter first.";
     if(expedition.hp===0)return "You need at least 1 HP. Seek aid at the inn.";
     const wait=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE).waitMinutes;
     if(wait)return "Another long rest is available in "+Math.floor(wait/60)+"h "+wait%60+"m of game time.";
   };
-  const recover = (long:boolean) => {
+  const recover = (long:boolean,result:{vitals:InnVitals;clock:RestClock;resources:NonNullable<Battle["resources"]>}) => {
     if (!character || combatState) return;
-    const {elapsedHours,lastLongEnd}=restWindow(expedition,long,Date.now()*GAME_TIME_SCALE);
+    const bard=Math.max(resolveCharacter(character).levels.bard??0,...partyMembers.map(npc=>
+      npc.class.toLowerCase()==="bard"&&(expedition.companions["companion-"+npc.id]?.currentHp??npc.maxHp)>0?npc.level:0));
+    const sides=long?0:songDie(bard,rules.edition);
+    setSong(result.vitals.song??0);
     const maxHp=calculateMaxHP(character);
-    const member={...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent};
-    const hero=long?restMember(member,true,Math.random,rules.edition):member;
+    const hero={currentHp:result.vitals.hp,spent:result.vitals.spent,level:character.level};
     const spentByNpc={...expedition.spentByNpc},companions={...expedition.companions};
     for(const npc of partyMembers){
       const base=freshCompanion(npc,{q:0,r:0},0);
+      // Only legacy allies without an Inn ledger use browser recovery.
+      if(result.vitals.allies?.[base.id])continue;
       const last=companions[base.id]??base;
       if(last.currentHp<=0)continue;
-      const rested=restMember({...last,con:last.abilityScores.con,spent:spentByNpc[base.id]??0},long,Math.random,rules.edition);
+      const spent=spentByNpc[base.id]??0;
+      const rested=sing(spent,restMember({...last,con:last.abilityScores.con,spent},long,Math.random,rules.edition),sides,liveDie,last.currentHp);
       spentByNpc[base.id]=rested.spent;
       const resources={...last.classResources};
       for(const key of ["actionSurge","secondWind","channelDivinity","kiPoints","wildShapeUses","bardicInspiration"] as const){
@@ -2193,19 +2059,40 @@ export default function EchoingThreshold() {
         classResources:long?base.classResources:resources,
         spellSlots:long||npc.class.toLowerCase()==="warlock"?base.spellSlots:last.spellSlots};
     }
-    setExpedition({...expedition,elapsedHours,lastLongEnd,hp:hero.currentHp,spent:hero.spent,spentByNpc,companions,
-      lay:long?0:expedition.lay,rages:long?0:rules.edition==="2024"?Math.max(0,(expedition.rages??0)-1):expedition.rages,wind:false});
+    setExpedition({...expedition,...result.clock,rest:result.vitals.rest,hp:hero.currentHp,spent:hero.spent,spentByDie:result.vitals.spentByDie,
+      ...restoreAllies({...expedition,companions,spentByNpc},result.vitals),
+      ...result.resources});
+    void refreshLedger();
     setSpendingDice(!long&&hero.currentHp<maxHp&&hero.spent<hero.level);
   };
-  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,recover,checkRest,queryClient,toast});
-  const spendHitDie=()=>{
-    if(!character||combatState||!spendingDice)return;
-    const maxHp=calculateMaxHP(character);
-    const sides=hitDie(character.class),roller=createResolver(liveDie,rules);
-    const roll=roller.roll("Hit Die",sides,1,getAbilityMod(character.con));
-    const healed=restMember({...character,currentHp:expedition.hp??maxHp,maxHp,spent:expedition.spent},false,()=>(roll.kept-1)/sides);
-    setExpedition({...expedition,hp:healed.currentHp,spent:healed.spent});
-    toast({title:"Hit Die · "+roll.kept+" on d"+sides,description:"Recovered "+(healed.currentHp-(expedition.hp??maxHp))+" HP."});
+  const {handleShortRest,handleLongRest}=useRestMechanics({character:character??null,edition:rules.edition,resources:expeditionResources,hp:expedition.hp,spent:expedition.spent,recover,checkRest,queryClient,toast});
+  const carePending=useRef(false);
+  const fieldCare=async(action:{kind:"wait"}|{kind:"rescue"}|{kind:"die";sides:number;rest:string;expected:number}|{kind:"cast";spell:string;tier:number}|{kind:"drink";name:string})=>{
+    if(!character||combatState||carePending.current)return false;
+    carePending.current=true;
+    try{
+      const body=JSON.stringify({action,requestId:crypto.randomUUID(),edition:rules.edition,hp:expedition.hp,spent:expedition.spent});
+      const send=()=>fetch("/api/threshold/"+id+"/care",{method:"POST",headers:{"Content-Type":"application/json"},body,signal:AbortSignal.timeout(10000)});
+      const response=await send().catch(()=>send());
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.message??"Recovery failed");
+      const vitals:InnVitals=result.vitals;
+      setExpedition(old=>({...old,...vitals,...result.clock,...restoreAllies(old,vitals),rest:vitals.rest}));
+      setSong(vitals.song??0);
+      const lines=publish(result.events);
+      for(const line of lines)addActivityLog(line,"heal");
+      if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
+      if(action.kind==="cast"||action.kind==="drink")
+        void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+      return true;
+    }catch(error){
+      toast({title:"Recovery unavailable",description:error instanceof Error?error.message:"Try again.",variant:"destructive"});
+      return false;
+    }finally{carePending.current=false}
+  };
+  const spendHitDie=(sides:number)=>{
+    if(!character||combatState||!spendingDice||!expedition.rest)return;
+    void fieldCare({kind:"die",sides,rest:expedition.rest,expected:expedition.spent});
   };
 
   // Initialize encounteredMonsters from character data when it loads
@@ -2834,7 +2721,7 @@ export default function EchoingThreshold() {
     const startPos = saved?saved.origin:entrance ? { q: entrance.q, r: entrance.r } : { q: 0, r: 0 };
     if(resume&&saved&&character){
       const roster=getScaledCompanions(saved.levels[0]);
-      const party=saved.frame.party.map(a=>{
+      const party=saved.frame.party.filter(a=>!saved.summons?.ids.includes(a.id)).map(a=>{
         const member=roster.find(c=>"companion-"+c.id===a.id);
         if(!member)throw Error("Missing companion");
         return member;
@@ -3999,7 +3886,7 @@ export default function EchoingThreshold() {
 
   const getEnemyAbilityScores = (enemy: CombatEnemy): { int: number; wis: number } => {
     const templateId = enemy.templateId || enemy.name.toLowerCase().replace(/\s+/g, '_');
-    const registryEntry = MONSTER_REGISTRY[templateId];
+    const registryEntry = innBestiary[templateId];
     if (registryEntry) {
       return {
         int: registryEntry.abilityScores.int,
@@ -4028,18 +3915,18 @@ export default function EchoingThreshold() {
   const paySlot=useCallback(async(spell:string,tier:number,reaction=false)=>{
     if(!tier) return true;
     if(!character) return false;
-    const expectedUsed=spellBudget(character).used[tier]??0;
+    const expectedUsed=spellBudget(character,rules.edition).used[tier]??0;
     try{
       const response=await fetch("/api/threshold/"+character.id+"/spend-slot",{
         method:"POST",headers:{"Content-Type":"application/json"},signal:AbortSignal.timeout(10000),
-        body:JSON.stringify({spell,tier,expectedUsed,reaction})
+        body:JSON.stringify({spell,tier,expectedUsed,reaction,edition:rules.edition})
       });
       if(response.ok) return true;
     }catch{/* Re-read the slot count after an interrupted request. */}
     finally{await queryClient.invalidateQueries({queryKey:["threshold-session",id]})}
     toast({title:"Could not confirm the spell slot",description:"Check your remaining slots before retrying.",variant:"destructive"});
     return false;
-  },[character,id,toast]);
+  },[character,id,toast,rules.edition]);
 
   const processSingleEnemyTurn = async (
     enemy: CombatEnemy,
@@ -4251,7 +4138,7 @@ export default function EchoingThreshold() {
         reaction:reaction?"uncanny_dodge":undefined
       });
       if(eligible&&character&&hit.hit&&!hit.reaction){
-        const shield=hit.canShield&&!guard.rage&&!active(conditions).has("silenced")?spellBudget(character).shieldTier:null;
+        const shield=hit.canShield&&!guard.rage&&!active(conditions).has("silenced")?spellBudget(character,rules.edition).shieldTier:null;
         const dodge=!!reaction&&hit.canDodge;
         if(shield||dodge){
           const choice=await new Promise<Reaction>(resolve=>{
@@ -4269,7 +4156,7 @@ export default function EchoingThreshold() {
         }
       }
       if(hit.hit){
-        const raw=MONSTER_REGISTRY[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
+        const raw=innBestiary[enemy.templateId??""]?.attacks.find(a=>a.name===bestAttack.name);
         const traits=player&&character?getRacialTraits(character.subrace||character.race)??getRacialTraits(character.race):null;
         const damage=roll.damage([{name:bestAttack.name,dice:bestAttack.damage,type:raw?.damageType??typedDamage(bestAttack.name)}],
           {conditions,resistances:traits?.resistances,immunities:traits?.immunities,temporaryHp:player?guard.temp:companion?.temporaryHp},
@@ -5130,7 +5017,7 @@ export default function EchoingThreshold() {
         const lootResult = generateCombatLoot(
           defeatedEnemies.map(e => {
             const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-            const registryEntry = MONSTER_REGISTRY[templateId];
+            const registryEntry = innBestiary[templateId];
             const xp = registryEntry?.experiencePoints ?? 0;
             monsterXpBreakdown.push({ name: e.name, xp });
             console.log(`[XP] ${e.name} (templateId: ${templateId}) → CR ${e.cr}, Registry XP: ${xp}`);
@@ -5153,7 +5040,7 @@ export default function EchoingThreshold() {
         defeatedEnemies.forEach(e => {
           const creatureType = getCreatureType(e.name);
           const templateId = e.templateId || e.name.toLowerCase().replace(/\s+/g, '_');
-          const registryEntry = MONSTER_REGISTRY[templateId];
+          const registryEntry = innBestiary[templateId];
           console.log(`[Loot] ${e.name} is a ${creatureType} (CR ${e.cr}, Registry XP: ${registryEntry?.experiencePoints || 'N/A'})`);
         });
 
@@ -5217,6 +5104,10 @@ export default function EchoingThreshold() {
   battleRef.current=combatState?.battle;
   const attackEnemyGlobal = useCallback(async (enemy: CombatEnemy) => {
     if (!combatState || !character || combatState.playerActionUsed || !isPlayerTurnGlobal) return;
+    if(combatState.loadingShot){
+      toast({title:"Loading · one shot per action",description:"Use a remaining attack to shove or grapple an adjacent enemy."});
+      return;
+    }
     if(resolvingTurns.current) return;
     enemy=combatState.enemies.find(e=>e.id===enemy.id)??enemy;
     
@@ -5313,7 +5204,7 @@ export default function EchoingThreshold() {
     }
   }, [combatState, character, isPlayerTurnGlobal, endCombatGlobal,rules,publish]);
 
-  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"}>)=>{
+  const advanceServer=useCallback(async(command:Extract<Command,{kind:"advance"|"react"|"end"|"opportunity"|"counter"}>)=>{
     if(!combatState||resolvingTurns.current)return;
     const link=linkFor(combatState);
     if(!link)return;
@@ -5326,7 +5217,7 @@ export default function EchoingThreshold() {
       const next=applySnapshot(combatState,receipt.battle,publish(receipt.events));
       setCombatState(next);
       setSelectedEnemy(null);
-      if(command.kind==="react"&&command.choice==="shield")
+      if(command.kind==="counter"||command.kind==="react"&&command.choice==="shield"||command.kind==="opportunity"&&command.choice!=="pass")
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
     }catch(e){
       setTurnError(e instanceof Error?e.message:"Could not load this turn");
@@ -5657,24 +5548,39 @@ export default function EchoingThreshold() {
   }, [getSpellcastingAbilityScore]);
 
   // Comprehensive spell resolution for combat
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"cast"|"ability"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"}>)=>{
+  const [protect,protectWith]=useState(0);
+  useEffect(()=>protectWith(0),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const [rayTier,setRayTier]=useState<number>();
+  const [dispelTier,setDispelTier]=useState<number>();
+  const [zoneAim,aimZone]=useState<{spell:string;tier:number;moving:boolean}>();
+  useEffect(()=>{aimZone(undefined);setRayTier(undefined);setDispelTier(undefined)},[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
+  useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"escapeZone"|"mount"|"mountGuard"|"mountAction"|"summonOrder"|"dismount"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
     resolvingTurns.current=true;
     setTurnBusy(true);
     try{
-      const receipt=await link.run(combatState.roundNumber,command);
+      const payload=command.kind==="cast"&&protect&&combatState.guardTiers?.includes(protect)?
+        {...command,counterTier:protect}:command;
+      const receipt=await link.run(combatState.roundNumber,payload);
       if(!receipt?.battle||battleRef.current!==combatState.battle)return false;
+      if(command.kind==="cast")protectWith(0);
       const resources=receipt.battle.resources;
       if(resources)setExpedition(old=>({...old,...resources}));
       setCombatState(applySnapshot(combatState,receipt.battle,publish(receipt.events)));
+      if(command.kind==="step"){
+        setStep(undefined);setSelectedEnemy(null);
+        if(!command.item)void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
+      }
       if(command.kind==="cast")setSelectedEnemy(null);
       if(command.kind==="shove"||command.kind==="grapple"){
         const moved=receipt.battle.frame.enemies.find(a=>a.id===command.target);
         if(moved)setSelectedEnemy(prev=>prev?.id===moved.id?{...prev,...moved}:prev);
       }
-      if(command.kind==="drink"||command.kind==="cast"&&command.tier)
+      if(command.kind==="readySpell"||command.kind==="feature"||command.kind==="drink"||command.kind==="cast"||command.kind==="smite"&&command.tier)
         void queryClient.invalidateQueries({queryKey:["threshold-session",id]});
       return true;
     }catch(error){
@@ -5684,7 +5590,7 @@ export default function EchoingThreshold() {
       resolvingTurns.current=false;
       setTurnBusy(false);
     }
-  },[combatState,id,publish,toast]);
+  },[combatState,id,publish,toast,protect]);
 
   const resolveSpellCast = useCallback(async (
     spellName: string,
@@ -5698,7 +5604,7 @@ export default function EchoingThreshold() {
     if(resolvingTurns.current||cannotAct(active(combatState.playerConditions))) return false;
 
     if(combatState.playerIsRaging) {toast({title:"Cannot cast during Rage"});return false;}
-    isBonusAction=isBonusAction||getSpellByName(spellName)?.castingTime==="bonus action"||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
+    isBonusAction=isBonusAction||!!combatState.quickenedSpell||getSpellByName(spellName)?.castingTime==="bonus action"||/^(healing word|misty step|hex|hunter.s mark|shield of faith|divine favor)$/i.test(spellName);
     if(!isBonusAction&&combatState.attacksUsed) {toast({title:"Attack action in progress"});return false;}
     // Check action economy
     if (isBonusAction) {
@@ -5713,6 +5619,15 @@ export default function EchoingThreshold() {
       }
     }
     
+    if(combatState.serverPhase&&/^(shield|counterspell|hellish rebuke)$/i.test(spellName.replace(/[-_]/g," "))){
+      toast({title:"Reaction spell",description:"You’ll be prompted when an eligible attack or spell occurs."});
+      return false;
+    }
+    if(combatState.serverPhase&&spellName.toLowerCase()==="misty step"){
+      const source=combatState.stepSources?.find(s=>!s.item&&(!spellLevel||s.tier===spellLevel));
+      if(source)setStep(source);else toast({title:"No available Misty Step slot"});
+      return false;
+    }
     // Get spell effect data
     const spellEffect = getSpellEffect(spellName);
     if (!spellEffect) {
@@ -5721,24 +5636,56 @@ export default function EchoingThreshold() {
     }
     
     // Determine cast level (use spell's base level if not specified or if cantrip)
-    const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
+    const castLevel = castTier(spellEffect.level, spellLevel, spellBudget(character,rules.edition).max);
     
     if(combatState.serverPhase){
+      const slug=spellName.toLowerCase().replace(/[-_]/g," ");
+      if(combatState.battleEdition==="2014"&&slug==="disintegrate"&&combatState.spellZone?.name==="wall of force"){
+        setRayTier(castLevel);
+        return false;
+      }
+      if(combatState.battleEdition==="2014"&&slug==="dispel magic"){
+        if(!combatState.dispelTargets?.length)toast({title:"No ongoing spell to dispel",description:"No slot spent."});
+        else setDispelTier(castLevel);
+        return false;
+      }
+      if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
+        return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
+      if(combatState.battleEdition==="2014"&&innGroundAim(slug)){
+        aimZone({spell:slug,tier:castLevel,moving:false});
+        return false;
+      }
       const friendly=spellEffect.type==="healing"||spellEffect.type==="buff";
-      const ally=targetCompanionId&&!targetCompanionId.startsWith("companion-")?"companion-"+targetCompanionId:targetCompanionId;
+      const ally=targetCompanionId&&!targetCompanionId.startsWith("summon-")&&!targetCompanionId.startsWith("companion-")?"companion-"+targetCompanionId:targetCompanionId;
       const target=friendly?(spellEffect.selfOnly||spellEffect.targetType==="self"?"player":ally??"player"):
         (targetEnemy??selectedEnemy)?.id;
       if(!target){
         toast({title:"Select an enemy",description:spellEffect.areaOfEffect?"Choose an enemy to aim the area spell.":"This spell needs a target."});
         return false;
       }
-      const count=projectileCount(spellName,castLevel,character.level);
+      const hold=slug==="hold person"||slug==="hold monster";
+      const count=hold?Math.min(castLevel-(slug==="hold monster"?4:1),combatState.enemies.filter(e=>e.currentHp>0).length):projectileCount(spellName,castLevel,character.level);
       if(count>1&&combatState.battle&&combatState.enemies.filter(e=>e.currentHp>0).length>1){
         setVolley({battle:combatState.battle,round:combatState.roundNumber,spell:spellName,tier:castLevel,
-          targets:Array<string>(count).fill(target)});
+          hold,targets:hold?[target,...Array<string>(count-1).fill("")]:Array<string>(count).fill(target)});
         return false;
       }
-      return playerAction({kind:"cast",spell:spellName,tier:castLevel,target});
+      const command={kind:"cast" as const,spell:spellName,tier:castLevel,target};
+      const area=spellEffect.areaOfEffect,aim=combatState.enemies.find(e=>e.id===target)?.position;
+      if(combatState.battleEdition==="2014"&&combatState.battle&&area&&aim&&spellEffect.damage&&
+         !["acid splash","word of radiance","spirit guardians"].includes(spellName.trim().toLowerCase())){
+        const origin=combatState.playerCombatPosition;
+        const self=spellEffect.selfOnly||spellEffect.range?.toLowerCase().startsWith("self");
+        const center=self&&area.type==="cube"?{...aim,fromFace:true}:
+          self&&area.type!=="line"&&area.type!=="cone"?origin:aim;
+        const names=(combatState.companions??[]).filter(a=>!a.deathSaves?.dead&&inArea(origin,center,a.position,area)).map(a=>a.name);
+        if(!self&&inArea(origin,center,origin,area))names.unshift(character.name);
+        if(names.length){
+          setBlast({battle:combatState.battle,round:combatState.roundNumber,names,command});
+          return false;
+        }
+      }
+      return playerAction(command);
     }
 
     if(spellName.trim().toLowerCase()==="shield"){
@@ -5976,8 +5923,10 @@ export default function EchoingThreshold() {
     if(!character || !combatState || !isPlayerTurnGlobal || resolvingTurns.current ||
         combatState.playerCurrentHp<=0 || cannotAct(active(combatState.playerConditions))) return;
     if(combatState.serverPhase){
-      if(name==="Dodge"||name==="Rage"||name==="Lay on Hands"||name==="Second Wind")
-        void playerAction({kind:"ability",name});
+      const choice=combatState.choices?.find(option=>option.name===name);
+      if(choice?.lay&&!choice.reason)setLayOpen(true);
+      else if(choice&&!choice.reason)
+        void playerAction({kind:"ability",name:choice.name});
       else toast({title:"Ability unavailable",description:name});
       return;
     }
@@ -6012,7 +5961,7 @@ export default function EchoingThreshold() {
         const pool=character.level*5-(expedition.lay??0);
         if(!wind&&pool<=0) return reject("No healing points left.");
         const engine=createResolver(liveDie,rules);
-        const amount=Math.min(missing,wind?engine.roll(name,10,1,character.level).total:Math.min(5,pool));
+        const amount=Math.min(missing,wind?engine.roll(name,10,1,character.level).total:pool);
         setExpedition(old=>wind?{...old,wind:true}:{...old,lay:(old.lay??0)+amount});
         apply({playerCurrentHp:combatState.playerCurrentHp+amount,...(wind?{playerBonusUsed:true}:{playerActionUsed:true})},
           [...publish(engine.events),name+" restores "+amount+" HP"].join(" · "));
@@ -6205,7 +6154,7 @@ export default function EchoingThreshold() {
     const initiative=(id:string)=>order.find(a=>a.id===id)!.initiative;
     const enemies=battle.monsters.map((m,i)=>createCombatEnemy(BOSS_MONSTERS[m.template]??ENCOUNTER_MONSTERS[m.template],m.id,
       battle.frame.enemies[i].position,initiative(m.id)));
-    const allies=team.map((c,i)=>({...c,position:battle.frame.party[i].position,initiative:initiative(c.id)}));
+    const allies=team.map(c=>({...c,position:battle.frame.party.find(a=>a.id===c.id)!.position,initiative:initiative(c.id)}));
     const state=createInitialCombatState(enemies,order,battle.frame.hp,battle.maxHp,battle.position,battle.origin,{
       companions:allies,activeEncounterId:battle.encounter,initiativeState:battle.initiative,
       combatLog:[label,...publish(events)]});
@@ -6243,7 +6192,7 @@ export default function EchoingThreshold() {
       return;
     }
     const team=partyMembers.map(c=>createCombatCompanion(c,{q:0,r:0},0));
-    const setup={...plan,resources:{lay:expedition.lay??0,rages:expedition.rages??0,wind:!!expedition.wind},checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
+    const setup={...plan,spentDice:expedition.spent,resources:expeditionResources,checkpoint:questOrchestrator.serialize()??undefined,requestId:crypto.randomUUID(),quest:activeQuest.id,zone:zoneId,encounter:encounterId,
       origin:{q:position.q,r:position.r},hp:expedition.hp??calculateMaxHP(character),
       rules:{edition:rules.edition,flanking:rules.flanking,autoDodge:rules.autoDodge},
       party:team.map(({id,name,class:cls,level,currentHp,maxHp,spellSlots,classResources,deathSaves})=>({id,name,class:cls,level,currentHp,maxHp,
@@ -6293,17 +6242,39 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
+        {recoverySlots&&<Dialog open onOpenChange={open=>{if(!open)setRecoverySlots(null)}}>
+          <DialogContent className="bg-stone-950 border-amber-800 text-amber-100">
+            <DialogHeader><DialogTitle>Short rest · Arcane Recovery</DialogTitle>
+              <DialogDescription>Choose spent spell slots once per long rest. Leave empty to save this ability.</DialogDescription>
+            </DialogHeader>
+            {(()=>{
+              const left=Math.ceil(resolveCharacter(character).levels.wizard/2)-recoverySlots.reduce((n,t)=>n+t,0);
+              return <><p>{left} slot levels remaining</p>{Object.entries(spellBudget(character,rules.edition).used).map(([key,count])=>{
+                const tier=Number(key),n=recoverySlots.filter(t=>t===tier).length;
+                return tier>=1&&tier<=5&&count>0?<div className="flex gap-3 items-center" key={key}>
+                  <span>Level {key} · {n} of {count}</span>
+                  <Button disabled={!n} onClick={()=>setRecoverySlots(recoverySlots.filter((_,i)=>i!==recoverySlots.indexOf(tier)))}>−</Button>
+                  <Button disabled={n>=count||tier>left} onClick={()=>setRecoverySlots([...recoverySlots,tier])}>+</Button>
+                </div>:null;
+              })}</>
+            })()}
+            <Button onClick={()=>{setRecoverySlots(null);void handleShortRest(recoverySlots)}}>{recoverySlots.length?"Rest and recover slots":"Rest without recovery"}</Button>
+          </DialogContent>
+        </Dialog>}
+        {layOpen&&combatState?.choices?.filter(c=>c.lay).map(c=>
+          <InnLayOnHands key={c.name} choice={c} close={()=>setLayOpen(false)} submit={playerAction}/>)}
         <Dialog open={spendingDice&&!combatState} onOpenChange={setSpendingDice}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100 max-w-sm">
             <DialogHeader>
               <DialogTitle>Short rest · Hit Dice</DialogTitle>
               <DialogDescription className="text-amber-200">
                 {expedition.hp} / {calculateMaxHP(character)} HP · {character.level-expedition.spent} dice left.
-                Each roll adds your Constitution modifier ({getAbilityMod(character.con)}).
+                Each roll adds your Constitution modifier ({getAbilityMod(character.con)}). {song>0&&"Song of Rest adds 1d"+song+" once."}
               </DialogDescription>
             </DialogHeader>
-            <Button disabled={expedition.spent>=character.level||(expedition.hp??0)>=calculateMaxHP(character)}
-              onClick={spendHitDie}>Spend 1d{hitDie(character.class)}</Button>
+            {hitDice(character,expedition).map(({sides,spent,total})=>
+              <Button key={sides} disabled={spent>=total||(expedition.hp??0)>=calculateMaxHP(character)}
+                onClick={()=>spendHitDie(sides)}>Spend 1d{sides} · {total-spent} left</Button>)}
             <Button variant="outline" onClick={()=>setSpendingDice(false)}>Finish rest</Button>
           </DialogContent>
         </Dialog>
@@ -6318,49 +6289,155 @@ export default function EchoingThreshold() {
             <Button onClick={()=>{setRetryBattle(null);returnToInn()}}>Return to inn</Button>
           </div>:<span>Rolling initiative…</span>}
         </div>}
+        {blast&&combatState&&blast.battle===combatState.battle&&blast.round===combatState.roundNumber&&combatState.serverPhase==="player"&&
+          <Dialog open onOpenChange={open=>{if(!open)setBlast(null)}}>
+            <DialogContent>
+              <DialogTitle>{blast.command.spell} could hit your party</DialogTitle>
+              <DialogDescription>Inside the area before cover and saves are resolved — {blast.names.join(", ")}.</DialogDescription>
+              <Button variant="outline" onClick={()=>setBlast(null)}>Cancel</Button>
+              <Button variant="destructive" disabled={turnBusy} onClick={()=>{setBlast(null);void playerAction(blast.command)}}>Cast anyway</Button>
+            </DialogContent>
+          </Dialog>}
         {volley&&combatState&&volley.battle===combatState.battle&&volley.round===combatState.roundNumber&&combatState.serverPhase==="player"&&
           <Dialog open onOpenChange={open=>{if(!open&&!turnBusy)setVolley(null)}}>
             <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto border-amber-800 bg-stone-950 text-amber-100">
               <DialogHeader>
                 <DialogTitle>{volley.spell} · {volley.tier?"Level "+volley.tier:"Cantrip"}</DialogTitle>
-                <DialogDescription className="text-stone-300">Focus fire or split the attack. Choose a target for each projectile.</DialogDescription>
+                <DialogDescription className="text-stone-300">{volley.hold?"Choose distinct targets within 30 feet of each other. Extra targets are optional.":"Focus fire or split the attack. Choose a target for each projectile."}</DialogDescription>
               </DialogHeader>
               {volley.targets.map((id,i)=>
                 <label key={i} className="flex items-center gap-3">
                   <span className="text-amber-400 w-6">{i+1}</span>
                   <select className="min-w-0 flex-1 rounded bg-stone-900 p-2 text-sm" value={id} disabled={turnBusy}
                     onChange={event=>setVolley({...volley,targets:volley.targets.map((x,j)=>i===j?event.target.value:x)})}>
-                    {combatState.enemies.filter(e=>e.currentHp>0).map((e,j)=>
+                    {volley.hold&&i>0&&<option value="">No additional target</option>}
+                    {combatState.enemies.filter(e=>e.currentHp>0&&(!volley.hold||e.id===id||!volley.targets.includes(e.id))).map((e,j)=>
                       <option key={e.id} value={e.id}>{j+1}. {e.name} · {e.currentHp} HP · {5*companionHexDistance(combatState.playerCombatPosition,e.position)} ft</option>)}
                   </select>
                 </label>)}
               <Button disabled={turnBusy} onClick={async()=>{
-                if(await playerAction({kind:"cast",spell:volley.spell,tier:volley.tier,target:volley.targets[0],targets:volley.targets}))setVolley(null);
+                if(await playerAction({kind:"cast",spell:volley.spell,tier:volley.tier,target:volley.targets[0],targets:volley.targets.filter(Boolean)}))setVolley(null);
               }}>Cast {volley.spell}</Button>
               <Button variant="ghost" disabled={turnBusy} onClick={()=>setVolley(null)}>Cancel</Button>
             </DialogContent>
           </Dialog>}
+        {rayTier&&combatState&&isPlayerTurnGlobal&&<Dialog open onOpenChange={open=>{if(!open)setRayTier(undefined)}}>
+          <DialogContent className="max-h-[80vh] overflow-y-auto">
+            <DialogTitle>Disintegrate · Level {rayTier}</DialogTitle>
+            <DialogDescription>Choose a visible target within 60 feet. Seeing the force sphere requires See Invisibility or a special sense.</DialogDescription>
+            {[{id:"active-spell-zone",name:"Destroy Wall of Force"},...combatState.enemies.filter(e=>e.currentHp>0)].map(t=>
+              <Button key={t.id} variant="outline" disabled={turnBusy}
+                onClick={async()=>{if(await playerAction({kind:"cast",spell:"Disintegrate",tier:rayTier,target:t.id}))setRayTier(undefined)}}>
+                {t.name}
+              </Button>)}
+          </DialogContent>
+        </Dialog>}
+        {dispelTier&&combatState&&isPlayerTurnGlobal&&<Dialog open onOpenChange={open=>{if(!open)setDispelTier(undefined)}}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto">
+            <DialogTitle>Dispel Magic · Level {dispelTier}</DialogTitle>
+            <DialogDescription>Choose one target within 120 feet. Each spell above level {dispelTier} requires a separate check. This can remove beneficial spells too.</DialogDescription>
+            {combatState.dispelTargets?.map(t=><Button variant="outline" className="h-auto whitespace-normal" key={t.id} disabled={turnBusy}
+              onClick={async()=>{if(await playerAction({kind:"cast",spell:"Dispel Magic",tier:dispelTier,target:t.id}))setDispelTier(undefined)}}>
+              {t.name} · {t.spells.join(", ")}
+            </Button>)}
+          </DialogContent>
+        </Dialog>}
+        {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim tier={zoneAim.tier} spell={zoneAim.spell} moving={zoneAim.moving}
+          origin={zoneAim.moving&&combatState.spellZone?combatState.spellZone.center:combatState.playerCombatPosition}
+          initial={selectedEnemy?.position??combatState.spellZone?.center??combatState.playerCombatPosition}
+          activeZone={combatState.spellZone} distant={combatState.distantSpell} sight={combatState.sight} busy={turnBusy} focus={combatState.playerConcentration?.spellName}
+          tokens={[{name:"You",position:combatState.playerCombatPosition,friendly:true},
+            ...(combatState.mount?.hp?[{name:combatState.mount.name,position:combatState.mount.position,friendly:true}]:[]),
+            ...(combatState.companions??[]).map(t=>({name:t.name,position:t.position,friendly:true})),
+            ...combatState.enemies.filter(t=>t.currentHp).map(t=>({id:t.id,name:t.name,position:t.position,friendly:false}))]}
+          close={()=>aimZone(undefined)} submit={async (center,beast,wall,flameBonus,targets)=>{
+            if(await playerAction(zoneAim.moving?{kind:"moveZone",to:center}:
+              {kind:"cast",spell:zoneAim.spell,tier:zoneAim.tier,target:"ground",center,...(targets?{targets}:{}),...(flameBonus?{flameBonus}:{}),...(beast?{beast}:{}),...(wall?{wall}:{})}))aimZone(undefined);
+          }}/>}
+        {combatState?.counter&&!turnBusy&&
+          <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="incoming-spell"
+            onCancel={e=>{e.preventDefault();void advanceServer({kind:"counter",tier:null})}}
+            className="m-auto max-w-[min(27rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
+            <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}{combatState.counter.targetName&&" at "+combatState.counter.targetName}</h2>
+            {combatState.counter.center&&<p>{combatState.counter.spell==="Misty Step"?"Teleport to hex ":combatState.counter.spell==="Cone of Cold"?"60 ft cone toward hex ":"20 ft radius around hex "}{combatState.counter.center.q}, {combatState.counter.center.r}</p>}
+            <p className="my-3">{combatState.counter.tier?"Level "+combatState.counter.tier:"Cantrip"} · Choose one reaction or let the spell resolve.</p>
+            {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
+            <div className="grid gap-2">
+              {combatState.counter.tiers.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"counter",tier})}>
+                Counterspell · Level {tier} · {tier>=combatState.counter!.tier?"Automatic":"DC "+(10+combatState.counter!.tier)}
+              </Button>)}
+              {combatState.counter.shield&&<Button onClick={()=>void advanceServer({kind:"counter",tier:null,shield:true})}>
+                Shield · Level {combatState.counter.shield} · Block all darts
+              </Button>}
+              <Button variant="ghost" onClick={()=>void advanceServer({kind:"counter",tier:null})}>Pass · Keep reaction</Button>
+            </div>
+          </dialog>}
         {combatState?.opportunity&&!turnBusy&&
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="opportunity-label"
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
             className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
-            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
-            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.readied?"entered your reach. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
+            <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.ready?.spell&&combatState.opportunity.readied?"Release "+combatState.ready.spell:combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
+            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.afterAttack?"just made a weapon attack. React before the next attack or pass.":combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               <Button onClick={()=>void advanceServer({kind:"opportunity",choice:"strike"})}>
                 {combatState.opportunity.weapon} · Use reaction
               </Button>
+              {!!combatState.opportunity.spells?.length&&<fieldset className="grid gap-1 max-h-[35vh] overflow-y-auto">
+                <legend>War Caster · Use reaction</legend>
+                {combatState.opportunity.spells.map(({spell,tier})=><Button key={spell+tier} variant="outline"
+                  onClick={()=>void advanceServer({kind:"opportunity",choice:"cast",spell,tier})}>
+                  {spell} · {tier?"Level "+tier:"Cantrip"}
+                </Button>)}
+              </fieldset>}
               <Button variant="ghost" onClick={()=>void advanceServer({kind:"opportunity",choice:"pass"})}>
                 Pass · Keep reaction
               </Button>
             </div>
           </dialog>}
-        {turnError&&!combatState?.pendingHit&&!combatState?.opportunity&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
+        {turnError&&!combatState?.pendingHit&&!combatState?.counter&&!combatState?.opportunity&&<div className="fixed z-[151] inset-0 grid place-items-center bg-black/65">
           <div className="bg-stone-950 text-amber-100 border border-amber-700 rounded-lg p-5">
             <p className="mb-3">{turnError}</p>
             <Button onClick={()=>{setTurnError("");if(isPlayerTurnGlobal) void endPlayerTurnGlobal()}}>Retry turn</Button>
             <Button onClick={()=>{setTurnError("");returnToInn()}}>Leave encounter</Button>
+          </div>
+        </div>}
+        {combatState?.smite&&<Dialog open>
+          <DialogContent className="max-w-sm border-amber-800 bg-stone-950 text-amber-100" onEscapeKeyDown={e=>e.preventDefault()}>
+            <DialogHeader>
+              <DialogTitle>{combatState.smite.options.critical?"Critical hit":"Hit"} · Divine Smite</DialogTitle>
+              <DialogDescription className="text-stone-300">
+                {combatState.enemies.find(e=>e.id===combatState.smite?.target)?.name}
+                {combatState.smite.options.critical?" · All damage dice double":""}
+                {combatState.battleEdition==="2024"?" · Uses your bonus action":""}
+              </DialogDescription>
+            </DialogHeader>
+            {combatState.smite.choices.map(({tier,dice})=>
+              <Button key={tier} disabled={turnBusy} onClick={()=>void playerAction({kind:"smite",tier})}>
+                {tier?"Level "+tier+" slot":"Once per long rest"} · +{dice} radiant
+              </Button>)}
+            <Button variant="ghost" disabled={turnBusy} onClick={()=>void playerAction({kind:"smite",tier:null})}>Roll without Smite</Button>
+          </DialogContent>
+        </Dialog>}
+        {step&&combatState&&isPlayerTurnGlobal&&<div className="fixed inset-0 z-[153] grid place-items-center bg-black/65">
+          <div role="dialog" aria-label="Misty Step destination" className="bg-stone-950 text-stone-100 p-4 rounded-lg border border-sky-600 text-center">
+            <h3 className="text-sky-200">Misty Step · {step.label}</h3>
+            <p className="text-xs">Choose an open, visible hex within 30 ft. Each hex is 5 ft.</p>
+            <div className="relative mx-auto my-3 w-[min(80vw,56vh,380px)] aspect-square">
+              {Array.from({length:169},(_,i)=>{
+                const q=i%13-6,r=Math.floor(i/13)-6;
+                if(Math.abs(q+r)>6)return null;
+                const to={q:q+combatState.playerCombatPosition.q,r:r+combatState.playerCombatPosition.r};
+                const at=(a:{position:{q:number;r:number}})=>a.position.q===to.q&&a.position.r===to.r;
+                const enemy=combatState.enemies.find(at),ally=combatState.companions?.find(at);
+                const label=q===0&&r===0?"You":enemy?"Foe":ally?"Ally":"";
+                return <button key={i} title={enemy?.name??ally?.name??("Hex "+to.q+", "+to.r)}
+                  disabled={turnBusy||!!label} className={"absolute w-[7%] h-[8%] text-[9px] "+(enemy?"bg-red-800":label?"bg-green-800":"bg-sky-950 hover:bg-sky-600")}
+                  style={{left:(46.5+(q+r/2)*7.5)+"%",top:(46+r*6.5)+"%",clipPath:"polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%)"}}
+                  onClick={()=>void playerAction({kind:"step",tier:step.tier,item:step.item,to})}>{label}</button>;
+              })}
+            </div>
+            <Button variant="outline" disabled={turnBusy} onClick={()=>setStep(undefined)}>Cancel</Button>
           </div>
         </div>}
         {combatState?.serverPhase&&<div className="fixed top-3 left-1/2 -translate-x-1/2 z-[72] pointer-events-none bg-stone-950/95 border border-amber-700/70 rounded-lg px-4 py-2 shadow-xl text-center" role="status">
@@ -6368,36 +6445,138 @@ export default function EchoingThreshold() {
             <span className="uppercase tracking-wider text-amber-400">Round {combatState.roundNumber}</span>
             <span className="text-amber-50 font-semibold">{isPlayerTurnGlobal?"Your turn":combatState.initiativeState?.combatants[combatState.currentTurnIndex]?.name}</span>
           </div>
+          {combatState.foePhase&&<div className="mt-1 text-xs text-violet-200">
+            {BOSS_SPECS[combatState.foePhase.template].phases[combatState.foePhase.phase-1].name}
+            {" · Legendary "}{combatState.foePhase.points}/{BOSS_MONSTERS[combatState.foePhase.template].legendaryActions}
+            {combatState.foePhase.warning&&<p className="text-amber-300">{combatState.foePhase.warning}</p>}
+          </div>}
+          {combatState.playerConditions?.filter(c=>c.source?.startsWith("inn-boss:")).map(c=>
+            <p key={c.id} className="text-xs text-orange-200">{c.name} · {c.id==="charmed"?"action lost":c.id} until turn end</p>)}
+          {active(combatState.playerConditions).has("surprised")&&
+            <p className="text-sm text-amber-200">Surprised · End your first turn to recover. Feral Instinct allows Rage first.</p>}
           {active(combatState.playerConditions).has("paralyzed")&&
             <p className="text-sm text-red-200">Paralyzed · Constitution save at turn end</p>}
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
-              <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
-              {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
+              <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("restrained")||active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
+              {combatState.summons&&<div className="flex items-center flex-wrap gap-1 text-xs">
+                <span>{combatState.summons.ids.length===1?summonForm(combatState.summons.beast).name:summonForm(combatState.summons.beast).plural} · {combatState.summons.ids.length} · Orders are free and reveal hiding</span>
+                {(["auto","defend","focus"] as const).map(order=><Button size="sm" key={order}
+                  variant={(combatState.summons?.order??"auto")===order?"default":"outline"}
+                  disabled={turnBusy||order==="focus"&&!selectedEnemy?.currentHp}
+                  onClick={()=>void playerAction(order==="focus"?{kind:"summonOrder",order,target:selectedEnemy!.id}:{kind:"summonOrder",order})}>
+                  {order==="focus"?"Focus "+(selectedEnemy?.name??"selected enemy"):order==="defend"?"Hold and Dodge":"Attack nearest"}
+                </Button>)}
+                {combatState.summons.target&&<span>Ordered target · {combatState.enemies.find(e=>e.id===combatState.summons?.target)?.name}</span>}
+              </div>}
+              {combatState.mount?.riding?<div className="flex flex-wrap gap-1 items-center text-xs">
+                {combatState.mount.name} · {combatState.mount.hp} HP
+                {combatState.mount.ac!==undefined&&<span>AC {combatState.mount.ac} {combatState.mount.barding}</span>}
+                {combatState.mount.untrainedBarding&&<span>Barding · disadvantage on STR and DEX saves</span>}
+                {!!combatState.mount.paralysis&&<span>Paralyzed</span>}
+                {combatState.mount.guard!==undefined&&<Button size="sm" variant={combatState.mount.guard?"default":"outline"}
+                  disabled={turnBusy} aria-pressed={combatState.mount.guard}
+                  onClick={()=>void playerAction({kind:"mountGuard",enabled:!combatState.mount?.guard})}>
+                  Redirect attacks to me · {combatState.mount.guard?"On":"Off"}
+                </Button>}
+                {combatState.spellZone?.boundMount&&<span>Restrained · Dismount or end concentration</span>}
+                {(["dash","disengage","dodge"] as const).map(action=><Button key={action} size="sm" variant="outline"
+                  disabled={turnBusy||!!combatState.mount?.paralysis||!!combatState.mount?.action} onClick={()=>void playerAction({kind:"mountAction",action})}>Mount · {action}</Button>)}
+                <Button size="sm" disabled={turnBusy||combatState.mount.changed} onClick={()=>void playerAction({kind:"dismount"})}>Dismount</Button>
+              </div>:combatState.mounts?.filter(m=>!combatState.mount||combatState.mount.id===m.id).map(m=>
+                <Button key={m.id} size="sm" disabled={turnBusy||combatState.mount?.changed} onClick={()=>void playerAction({kind:"mount",id:m.id})}>
+                  Mount {m.name} · {m.speed} ft
+                </Button>)}
+              {combatState.playerConditions?.some(s=>s.id==="restrained"&&s.source==="inn-zone")&&
+                <Button variant="outline" size="sm" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"escapeZone"})}>Escape {combatState.spellZone?.name} · STR check · Action</Button>}
+              {!combatState.mount?.riding&&combatState.cunning&&!combatState.playerBonusUsed&&!active(combatState.playerConditions).has("restrained")&&!active(combatState.playerConditions).has("grappled")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
               {active(combatState.playerConditions).has("grappled")&&
                 <Button variant="outline" size="sm" className="h-7 text-xs text-amber-200"
                   disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"escape"})}>Escape grapple · Action</Button>}
-              {!active(combatState.playerConditions).has("grappled")&&active(combatState.playerConditions).has("prone")&&
+              {!active(combatState.playerConditions).has("grappled")&&!active(combatState.playerConditions).has("restrained")&&active(combatState.playerConditions).has("prone")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
                   disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
+              {combatState.battleEdition==="2014"&&!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+                <label className="text-xs text-sky-200">Ready weapon
+                  <select className="ml-1 bg-stone-900" value={readyTrigger??"entry"} onChange={e=>setRespondToAttack(e.target.value==="afterAttack")}>
+                    <option value="entry">On entry</option><option value="afterAttack">After enemy weapon attack</option>
+                  </select>
+                </label>}
               {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
-                  title="Use an action now. React with one melee attack when a visible enemy enters your reach before your next turn."
-                  onClick={()=>void playerAction({kind:"ready"})}>Ready melee · Action</Button>}
-              {combatState.playerUsedDisengage?<span className="text-xs text-emerald-300">Disengaged until turn ends</span>:<>
+                  title={readyTrigger?"React after a visible enemy in reach makes a weapon attack on its turn.":"React when a visible enemy enters your reach."}
+                  onClick={()=>void playerAction({kind:"ready",trigger:readyTrigger})}>Ready melee · Action</Button>}
+              {!combatState.playerActionUsed&&!combatState.attacksUsed&&!combatState.playerHasUsedReaction&&
+                !combatState.grip&&!combatState.wild&&weaponProfile(resolveCharacter(character).weapon).ranged&&
+                <label className="text-xs text-sky-200">{readyTrigger?"Attack within":"Enemy enters"}
+                  <input aria-label="Readied shot distance in feet" type="number" min={5} step={5} max={weaponProfile(resolveCharacter(character).weapon).far}
+                    className="w-14 mx-1 bg-stone-900" value={triggerFeet} onChange={e=>setTriggerFeet(Number(e.target.value))}/>ft
+                  <Button size="sm" variant="ghost" disabled={turnBusy||triggerFeet<5||triggerFeet%5!==0||triggerFeet>weaponProfile(resolveCharacter(character).weapon).far}
+                    onClick={()=>void playerAction({kind:"ready",range:triggerFeet,trigger:readyTrigger})}>Ready shot · Action</Button>
+                </label>}
+              {!!combatState.guardTiers?.length&&<label className="text-xs text-sky-100">
+                Protect next action spell
+                <select className="bg-sky-950 ml-1" value={protect} disabled={turnBusy} onChange={e=>protectWith(Number(e.target.value))}>
+                  <option value={0}>Off</option>
+                  {combatState.guardTiers.map(t=><option key={t} value={t}>Counterspell · Level {t}</option>)}
+                </select>
+                {!!protect&&<span className="block">Uses your reaction and a separate slot against an eligible Mage Counterspell or Shield.</span>}
+              </label>}
+              {!!combatState.readyOptions?.length&&<ReadyMenu options={combatState.readyOptions} busy={turnBusy}
+                focus={combatState.playerConcentration?.spellName} submit={playerAction}/>}
+              {combatState.playerConcentration&&<Button size="sm" variant="ghost" disabled={turnBusy}
+                onClick={()=>void playerAction({kind:"dropFocus"})}>End concentration · {combatState.playerConcentration.spellName}</Button>}
+              {combatState.spellZone?.name==="flaming sphere"&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerBonusUsed}
+                  onClick={()=>aimZone({spell:"flaming sphere",tier:combatState.spellZone!.tier,moving:true})}>Move or ram · Bonus</Button>}
+              {combatState.spellZone?.name==="witch bolt"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"moveZone",to:combatState.spellZone!.center})}>Witch Bolt · 1d12 · Action</Button>}
+              {combatState.spellZone?.name==="call lightning"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>aimZone({spell:"call lightning",tier:combatState.spellZone!.tier,moving:true})}>Call another bolt · Action</Button>}
+              {combatState.spellZone?.name==="moonbeam"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>aimZone({spell:"moonbeam",tier:combatState.spellZone!.tier,moving:true})}>Move Moonbeam · Action</Button>}
+              {combatState.mount?.riding?null:combatState.playerUsedDisengage?<span className="text-xs text-emerald-300">Disengaged until turn ends</span>:<>
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-amber-200"
                   title="Leave enemy reach without provoking opportunity attacks this turn"
                   disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"disengage",bonus:false})}>Disengage · Action</Button>
-                {character.class.toLowerCase()==="rogue"&&character.level>=2&&
+                {combatState.cunning&&
                   <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200"
                     disabled={turnBusy||combatState.playerBonusUsed}
                     onClick={()=>void playerAction({kind:"disengage",bonus:true})}>Disengage · Bonus</Button>}
               </>}
+            </div>}
+          {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
+            <div className="flex flex-wrap justify-center gap-1 mt-1 pointer-events-auto">
+              {!!combatState.stepSources?.length&&<select aria-label="Cast Misty Step" className="bg-sky-950 rounded border border-sky-700 text-xs text-sky-100"
+                disabled={turnBusy||combatState.playerBonusUsed||combatState.playerIsRaging}
+                value="" onChange={e=>setStep(combatState.stepSources?.[Number(e.target.value)])}>
+                <option value="" disabled>Misty Step · Bonus</option>
+                {combatState.stepSources.map((s,i)=><option key={i} value={i}>{s.label}</option>)}
+              </select>}
+              {combatState.wild&&<span className="text-xs text-amber-200">{combatState.wild.form} · {combatState.playerCurrentHp}/{combatState.playerMaxHp} HP</span>}
+              {!!combatState.features?.length&&<select aria-label="Combat features" value="" disabled={turnBusy}
+                className="max-w-[80vw] bg-stone-950 text-amber-100 rounded border border-amber-600 px-2 text-xs"
+                onChange={e=>{if(e.target.value)void playerAction({kind:"feature",id:e.target.value})}}>
+                <option value="" disabled>Combat features · {combatState.features.filter(x=>!x.reason).length} available</option>
+                {combatState.features.map(o=><option key={o.id} disabled={!!o.reason} value={o.id}>
+                  {o.label}{o.reason?" · "+o.reason:o.cost==="Free"?"":" · "+o.cost}
+                </option>)}
+              </select>}
+              {combatState.choices?.map(({name,cost,reason,remaining})=>
+                <button type="button" key={name} disabled={turnBusy||!!reason} title={reason??cost}
+                  className="text-xs bg-amber-950 border border-amber-700 rounded px-2 py-1 text-amber-100 disabled:text-stone-400 disabled:border-stone-700 disabled:bg-stone-900 hover:border-amber-300"
+                  onClick={()=>useCombatAbility(name)}>
+                  {name}{remaining==null?"":" ("+remaining+")"} · {reason??cost}
+                </button>)}
             </div>}
           {combatState.enemies.filter(e=>e.isBoss&&e.currentHp>0).map(e=>
             <div key={e.id} className="flex items-center justify-center gap-2 text-sm text-amber-100 mt-1">
@@ -6407,7 +6586,15 @@ export default function EchoingThreshold() {
               </div>
             </div>)}
           {combatState.sight?.dark&&<p className="text-xs text-slate-300">Darkness · {combatState.sight.dark.playerRange?"Darkvision "+combatState.sight.dark.playerRange+" ft":"Light required for sight"}</p>}
-          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} when an enemy enters {combatState.ready.reach} ft</p>}
+          {combatState.spellZone&&<p className="text-xs text-amber-200 capitalize">{combatState.spellZone.name} · Hex {combatState.spellZone.center.q}, {combatState.spellZone.center.r} · {combatState.spellZone.rounds} rounds left</p>}
+          {combatState.iceStorms?.map(({center,caster},i)=><p key={i} className="text-xs text-sky-200">
+            Ice Storm · difficult terrain within 20 ft of ({center.q}, {center.r}) through {caster==="player"?"your":"the Mage’s"} next turn
+          </p>)}
+          {Object.entries(combatState.slowCasts??{}).map(([id,plan])=><p key={id} className="text-xs text-sky-200">
+            Slow · Mage must spend its next action to finish {plan.spell}
+          </p>)}
+          {combatState.loadingShot&&!combatState.playerActionUsed&&<p className="text-xs text-amber-200">Loading · select an adjacent enemy to shove or grapple with a remaining attack.</p>}
+          {combatState.ready&&<p className="text-xs text-sky-200">Ready · {combatState.ready.weapon} {combatState.ready.trigger?"after an enemy weapon attack within":combatState.ready.spell==="cure wounds"?"when a wounded ally enters":"when an enemy enters"} {combatState.ready.reach} ft</p>}
           {combatState.grip&&<div className="flex flex-wrap items-center justify-center gap-2 text-xs text-amber-100 mt-1">
             <span>Holding {combatState.enemies.find(a=>a.id===combatState.grip?.target)?.name} · {combatState.grip.light?"Full speed":
               combatState.dragExtra?"+5 ft per hex":"Half speed"}</span>
@@ -6441,14 +6628,15 @@ export default function EchoingThreshold() {
           combatState.companions?.some(a=>!a.currentHp)&&
           <div className="fixed top-20 right-4 z-[73] space-y-2">
             {combatState.companions.filter(a=>!a.currentHp).map(a=>{
-              const near=companionHexDistance(combatState.playerCombatPosition,a.position)<=1;
+              const blocked=combatState.spellZone&&crossesWall(combatState.spellZone,combatState.playerCombatPosition,a.position);
+              const near=!blocked&&companionHexDistance(combatState.playerCombatPosition,a.position)<=1;
               return <div key={a.id} className="rounded-md border border-amber-800 bg-stone-950 p-3 text-sm text-amber-100">
                 <strong>{a.name}</strong> · {a.deathSaves.dead?"Dead":a.deathSaves.stable?"Stable at 0 HP":
                   a.deathSaves.successes+" saves · "+a.deathSaves.failures+" failures"}
                 {!a.deathSaves.stable&&!a.deathSaves.dead&&<Button size="sm" className="mt-2 block"
                   disabled={!near||turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"stabilize",target:a.id})}>
-                  {near?"Stabilize · Medicine DC 10 · Action":"Move within 5 ft to stabilize"}
+                  {near?"Stabilize · Medicine DC 10 · Action":blocked?"Wall blocks stabilization":"Move within 5 ft to stabilize"}
                 </Button>}
               </div>;
             })}
@@ -6483,7 +6671,8 @@ export default function EchoingThreshold() {
             onSelectEnemy={(enemy) => setSelectedEnemy(enemy as CombatEnemy | null)}
             onAttackEnemy={(enemy) => {
               if (combatState) {
-                attackEnemyGlobal(enemy as CombatEnemy);
+                if(combatState.wild)void playerAction({kind:"feature",id:"primal:bite:"+enemy.id});
+                else attackEnemyGlobal(enemy as CombatEnemy);
               }
             }}
             onEndTurn={() => {
@@ -6602,7 +6791,10 @@ export default function EchoingThreshold() {
               if (type === 'long') {
                 await handleLongRest();
               } else {
-                await handleShortRest();
+                const wizard=resolveCharacter(character).levels.wizard;
+                if(wizard&&!expedition.features?.["arcane:recovery"]&&Object.entries(spellBudget(character,rules.edition).used)
+                  .some(([tier,n])=>n>0&&+tier<=Math.min(5,Math.ceil(wizard/2))))setRecoverySlots([]);
+                else await handleShortRest();
               }
             }}
             onOpenInventory={() => {
@@ -6613,7 +6805,7 @@ export default function EchoingThreshold() {
             }}
             onOpenQuestLog={() => setShowQuestLog(true)}
             onOpenCharacterSheet={() => {}}
-            fullCharacter={character}
+            fullCharacter={hudCharacter}
             questInfo={activeQuest ? {
               id: activeQuest.id,
               name: activeQuest.name,
@@ -6656,7 +6848,7 @@ export default function EchoingThreshold() {
               if (!character) return;
               
               const spellEffect = getSpellEffect(spellName);
-              const castLevel = castTier(spellEffect?.level ?? spellLevel ?? 0, spellLevel ?? 0, getSpellSlots(character.class, character.level));
+              const castLevel = castTier(spellEffect?.level ?? spellLevel ?? 0, spellLevel ?? 0, spellBudget(character,rules.edition).max);
               
               if (combatState) {
                 await resolveSpellCast(spellName, castLevel, selectedEnemy, false, selectedCompanion?.id);
@@ -6669,58 +6861,7 @@ export default function EchoingThreshold() {
               if(!spellEffect||spellEffect.type!=="healing"||!spellEffect.healing){
                 toast({title:"This spell needs a combat encounter",description:"No spell slot spent."});return;
               }
-              if(resolvingTurns.current) return;
-              resolvingTurns.current=true;
-              try{if(!await paySlot(spellName,castLevel))return}
-              finally{resolvingTurns.current=false}
-
-              // Calculate spellcasting modifier based on class
-              const classToAbility: Record<string, 'int' | 'wis' | 'cha'> = {
-                wizard: 'int', artificer: 'int',
-                cleric: 'wis', druid: 'wis', ranger: 'wis', monk: 'wis',
-                bard: 'cha', sorcerer: 'cha', warlock: 'cha', paladin: 'cha'
-              };
-              const spellAbility = classToAbility[character.class.toLowerCase()] || 'int';
-              const abilityScore = character[spellAbility] || 10;
-              const spellMod = getAbilityMod(abilityScore);
-              
-              // Roll dice based on spell effect type
-              let diceResult = 0;
-              let diceCount = 0;
-              let diceSides = 0;
-              let totalResult = 0;
-              let effectDescription = '';
-              
-              const heal = calculateSpellHealing(spellEffect, castLevel, spellMod);
-              diceCount = heal.dice;
-              diceSides = heal.sides;
-              // Roll the dice
-              for (let i = 0; i < diceCount; i++) {
-                diceResult += Math.floor(Math.random() * diceSides) + 1;
-              }
-              totalResult = diceResult + heal.bonus;
-              
-              // Apply healing to character HP
-              const maxHp = calculateMaxHP(character);
-              const currentHp = expedition.hp ?? maxHp;
-              const newHp = Math.min(currentHp + totalResult, maxHp);
-              const actualHealing = newHp - currentHp;
-              setExpedition(old=>({...old,hp:newHp}));
-              effectDescription = `${actualHealing} HP healed`;
-              
-              // Show dice roll - map to standard die types
-              const dieType = diceSides === 4 ? 'd4' : diceSides === 6 ? 'd6' : diceSides === 8 ? 'd8' : diceSides === 10 ? 'd10' : diceSides === 12 ? 'd12' : 'd20';
-              addDiceRoll(dieType, diceResult, {
-                modifier: heal.bonus,
-                label: `${spellName} healing`
-              });
-              
-              addActivityLog(`${character.name} casts ${spellName} and restores ${actualHealing} HP! (${currentHp} → ${newHp})`, 'heal', {
-                attacker: character.name,
-                healing: actualHealing
-              });
-              
-              toast({title:spellName,description:effectDescription});
+              await fieldCare({kind:"cast",spell:spellName,tier:castLevel});
             }}
             lastDiceRoll={rules.showDice && diceRolls.length > 0 ? {
               diceType: parseInt(diceRolls[diceRolls.length - 1].dieType.replace('d', '')) || 20,
@@ -6737,6 +6878,7 @@ export default function EchoingThreshold() {
               if (!character) return;
               if(combatState?.serverPhase){await playerAction({kind:"drink",name:itemName});return;}
               
+              if(!combatState){await fieldCare({kind:"drink",name:itemName});return;}
               const itemEffects: Record<string, { dice: number; sides: number; bonus: number; type: 'heal' | 'buff'; description: string }> = {
                 'Potion of Healing': { dice: 2, sides: 4, bonus: 2, type: 'heal', description: 'Restores HP' },
                 'Greater Healing Potion': { dice: 4, sides: 4, bonus: 4, type: 'heal', description: 'Restores HP' },
@@ -9672,7 +9814,26 @@ export default function EchoingThreshold() {
           </div>
           <p className="text-stone-300">Saved on this device for this hero. The 2024 preview changes concentration limits, Stoneskin, Hunter’s Mark and Rage damage eligibility, plus the one-slot-per-turn rule.</p>
         </details>
+        <InnFeatureChoices key={character.id} hero={character} locked={!!ledger?.active}/>
+        {resolveCharacter(character).levels.druid>=18&&<p className="mx-4 text-sm text-amber-100">
+          Timeless Body · {ageClock(expedition,resolveCharacter(character).levels.druid,Date.now()*GAME_TIME_SCALE).biologicalHours.toFixed(1)} biological hours since tracking began
+        </p>}
         <RollSharing key={character.id} characterId={character.id}/>
+        {ledger?.active&&<button disabled={resuming} className="m-4 rounded border border-amber-700 px-3 py-2 text-amber-100"
+          onClick={async()=>{
+            if(!confirm("Withdraw from your saved fight? Spent abilities and spell slots stay spent."))return;
+            setResuming(true);
+            try{
+              const link=await BattleLink.resume(character.id,ledger.active!);
+              await link.run(link.start.battle.round,{kind:"leave"});
+              setExpedition(old=>({...old,hp:link.start.battle.wild?.hp??link.start.battle.frame.hp}));
+            }catch(error){reportBattleError(error)}
+            finally{
+              void refreshLedger();
+              void queryClient.invalidateQueries({queryKey:["unfinished-battle",id]});
+              setResuming(false);
+            }
+          }}>Withdraw from saved battle</button>}
         {activeCharacterQuest && activeQuest && (
           <div className="mx-4 mt-4 p-3 bg-amber-950/80 border border-amber-700 rounded-lg backdrop-blur-sm">
               {unfinished&&<button disabled={resuming} onClick={resumeQuest} data-testid="resume-battle"
@@ -9904,9 +10065,12 @@ export default function EchoingThreshold() {
         </div>
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+          {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
+            onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
           {(expedition.hp===0||Object.values(expedition.companions).some(c=>c.currentHp===0))&&
-            <Button onClick={()=>{
-              setExpedition(old=>({...old,hp:old.hp===0?1:old.hp,
+            <Button onClick={async()=>{
+              if(!await fieldCare({kind:"rescue"}))return;
+              setExpedition(old=>({...old,
                 companions:Object.fromEntries(Object.entries(old.companions).map(([key,c])=>[key,c.currentHp?c:{
                   ...c,currentHp:1,isActive:true,isUnconscious:false,deathSaves:{stable:false,successes:0,failures:0}
                 }]))}));
