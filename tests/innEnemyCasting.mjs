@@ -1,0 +1,275 @@
+// node --import tsx tests/innEnemyCasting.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import {advanceBattle} from "../server/battleEngine.ts";
+import {monsterDamage} from "../server/monsterDamage.ts";
+import {planEnemySpell} from "../server/enemySpells.ts";
+import {enemyCast,enemyCounter,mageShield} from "../server/counterspell.ts";
+import {createResolver} from "../shared/rulesEngine/resolution.ts";
+import {sees,observer} from "../server/battleVision.ts";
+
+function setup(round=2){
+  const pc={id:"pc",name:"Aria",race:"human",level:8,class:"wizard",str:10,dex:12,con:12,int:18,wis:10,cha:10,
+    inventory:[],spells:{prepared:["Counterspell","Shield"],slotsMax:{1:1,3:2,4:1},slotsUsed:{}}};
+  const actor=(id,q)=>({id,position:{q,r:0},conditions:[],currentHp:40,temporaryHp:0});
+  const mage=actor("mage-id",7),ally=actor("companion-thrain-ironforge",1);
+  const b={id:"battle",revision:0,round,phase:"others",rules:{edition:"2014",autoDodge:false,flanking:false},
+    levels:[8,8],position:{q:0,r:0},movement:0,slots:0,maxHp:50,monsters:[{id:mage.id,template:"mage",name:"Mage",
+      ac:12,maxHp:40,resistances:[],immunities:[],vulnerabilities:[]}],
+    frame:{hp:50,temp:0,action:false,bonus:false,conditions:[],party:[ally],enemies:[mage]},partyResources:{[ally.id]:{used:{}}},
+    initiative:{currentIndex:2,combatants:[{id:"player",type:"player",name:pc.name,initiative:20,isActive:true},
+      {id:ally.id,type:"companion",name:"Thrain",initiative:12,isActive:true},
+      {id:mage.id,type:"enemy",name:"Mage",initiative:10,isActive:true}]}};
+  const plan=()=>planEnemySpell(b,mage,()=>true)?.spell;
+  const run=(command={kind:"advance"},dice=n=>n===6?3:1)=>advanceBattle(b,{"0,0":5,"1,0":5,"7,0":5},pc,command,dice).events;
+  return {b,pc,mage,ally,run,plan};
+}
+
+test("A serialized Fireball waits for a counter and consumes exactly one shared Mage slot",()=>{
+  const {b,pc,mage,ally,run}=setup();
+  run();
+  assert.equal(b.phase,"reaction");
+  assert.equal(b.counter.spell,"Fireball");
+  assert.equal(b.counter.shield,undefined);
+  assert.deepEqual(b.counter.center,b.position);
+  assert.equal(ally.currentHp,40);
+  assert.equal(b.effects["mage:mage-id:3"],1);
+  b.counter=JSON.parse(JSON.stringify(b.counter));
+  assert.throws(()=>run({kind:"counter",tier:null,shield:true}),/unavailable/);
+  run({kind:"counter",tier:3},()=>assert.fail("Automatic counter should not roll"));
+  assert.equal(b.frame.hp,50);
+  assert.equal(mage.currentHp,40);
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.equal(b.effects["mage:mage-id:3"],1);
+  assert.equal(b.phase,"player");
+});
+
+test("A single 8d6 roll feeds separate DC 14 saves with half damage and Evasion",()=>{
+  const {b,ally,run}=setup();
+  ally.id="companion-pip-nimblefingers";
+  b.initiative.combatants[1].id=ally.id;
+  run();
+  const saves=[1,13];
+  const events=run({kind:"counter",tier:null},n=>n===20?saves.shift():3);
+  assert.deepEqual(events.filter(e=>e.sides===6).map(e=>e.faces.length),[8]);
+  assert.equal(ally.currentHp,28);
+  assert.equal(b.frame.hp,38);
+  assert.equal(saves.length,0);
+});
+
+test("The Mage avoids an opening blast, bystanders, solo or injured targets and blocked paths",()=>{
+  for(const change of [
+    ({b})=>b.round=1,
+    ({b})=>b.frame.party=[],
+    ({b})=>b.frame.hp=28,
+    ({ally})=>ally.currentHp=0,
+    ({ally})=>ally.position.q=5,
+    ({mage})=>mage.position.q=4,
+    ({b,mage})=>b.frame.enemies.push({...mage,id:"goblin",position:{q:-1,r:0}}),
+    ({b,ally})=>{ally.position.q=-3;b.sight={q:-3,r:0,rows:[".#........."]}},
+    ({b})=>b.sight={q:0,r:0,rows:["...#...."]},
+    ({b})=>b.rules.edition="2024",
+  ]){
+    const f=setup();
+    change(f);
+    assert.notEqual(f.plan(),"Fireball");
+  }
+});
+
+test("Fireball and Mage Counterspell share slots, with at most one blast per fight",()=>{
+  const {b,pc,mage,plan}=setup();
+  const r=createResolver(()=>1);
+  b.effects={"mage:mage-id:3":2};
+  enemyCast(b,pc,mage,r);
+  assert.equal(b.counter.spell,"Fireball");
+  assert.equal(b.effects["mage:mage-id:3"],3);
+  assert.equal(plan(),"Magic Missile");
+  assert.equal(enemyCounter(b,pc,"Magic Missile",1,r),false);
+});
+
+for(const [round,spell,id,tier] of [[3,"Mage Armor","mage_armor",1],[4,"Greater Invisibility","greater_invisibility",4]]){
+  test(spell+" is interruptible before its ongoing effect begins",()=>{
+    for(const counter of [true,false]){
+      const {b,mage,run}=setup(round);
+      run();
+      assert.equal(b.counter.spell,spell);
+      assert.equal(b.counter.shield,undefined);
+      assert.equal(mage.conditions.length,0);
+      run({kind:"counter",tier:counter?4:null});
+      const effect=mage.conditions.find(c=>c.id===id);
+      assert.equal(!!effect,!counter);
+      assert.equal(b.effects["mage:mage-id:"+tier],1);
+      if(!effect)continue;
+      assert.equal(effect.name,spell);
+      assert.equal(effect.source,mage.id);
+      assert.equal(effect.spellLevel,tier);
+      if(tier===1)assert.equal(effect.mageArmorAC,15);
+      else assert.equal(sees(b,observer(b),mage),false);
+    }
+  });
+}
+
+test("Fireball's cover bonus is measured from the point of impact, not the caster",()=>{
+  const {b,ally,run}=setup();
+  ally.position.q=-2;
+  b.sight={q:-2,r:0,rows:[".5........"]};
+  run();
+  const events=run({kind:"counter",tier:null});
+  const saves=events.filter(e=>e.sides===20);
+  assert.match(saves[0].name,/cover \+5/);
+  assert.doesNotMatch(saves[1].name,/cover/);
+});
+
+test("A roll of 14 misses the protected Mage, but hits after losing Mage Armor",()=>{
+  const {run,mage}=setup(3);
+  run();run({kind:"counter",tier:null});
+  const attack=()=>createResolver(()=>14).attack({actor:"Aria",weapon:"Dagger",target:"Mage",
+    mods:[],ac:12,defender:mage.conditions,close:true}).hit;
+  assert.equal(attack(),false);
+  mage.conditions=[];
+  assert.equal(attack(),true);
+});
+
+test("A damaged Mage must save to maintain Greater Invisibility, without dropping non-concentration spells",()=>{
+  const {b,run,mage}=setup(4);
+  run();run({kind:"counter",tier:null});
+  mage.conditions.push({id:"mage_armor",name:"Mage Armor",source:mage.id,spellLevel:1,mageArmorAC:15,duration:4799});
+  for(const face of [10,9]){
+    const r=createResolver(()=>face);
+    monsterDamage(b,mage)(r,[{name:"Arrow",type:"piercing",dice:"5"}],{});
+    assert.equal(r.events.filter(e=>e.sides===20).length,1);
+    assert.equal(sees(b,observer(b),mage),face===9);
+    assert.ok(mage.conditions.some(c=>c.id==="mage_armor"));
+  }
+});
+
+test("A mage invisible at the moment of casting cannot be countered retroactively",()=>{
+  const {b,mage,pc}=setup();
+  mage.conditions.push({id:"invisibility",name:"Invisibility",source:mage.id,duration:5});
+  assert.equal(enemyCounter(b,pc,"Fire Bolt",0,createResolver(()=>1),3),true);
+  assert.equal(mage.conditions.length,0);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+});
+
+test("A hidden player's visible companion is the fixed missile target across a resume",()=>{
+  const {b,pc,ally,run}=setup(1);
+  b.effects={hidden:1};
+  ally.temporaryHp=2;
+  run();
+  b.counter=JSON.parse(JSON.stringify(b.counter));
+  assert.equal(b.counter.target,ally.id);
+  assert.equal(b.counter.targetName,"Thrain");
+  assert.equal(b.counter.shield,undefined);
+  assert.throws(()=>run({kind:"counter",tier:null,shield:true}),/unavailable/);
+  run({kind:"counter",tier:null});
+  assert.equal(ally.temporaryHp,0);
+  assert.equal(ally.currentHp,36);
+  assert.equal(b.frame.hp,50);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+});
+
+test("A player can counter a volley aimed at a companion despite their own active Shield",()=>{
+  const {b,ally,run,pc}=setup(1);
+  b.frame.conditions.push({id:"shield",name:"Shield",duration:1,source:pc.id});
+  run();
+  assert.equal(b.counter.target,ally.id);
+  run({kind:"counter",tier:3});
+  assert.deepEqual(pc.spells.slotsUsed,{3:1});
+  assert.equal(ally.currentHp,40);
+});
+
+test("The Mage never redirects missiles to downed, hidden, distant or obstructed companions",()=>{
+  for(const change of [
+    ({ally})=>ally.currentHp=0,
+    ({ally})=>ally.conditions.push({id:"hidden",name:"Hidden",duration:1,source:ally.id}),
+    ({ally})=>ally.position.q=-18,
+    ({b})=>b.sight={q:0,r:0,rows:["...#...."]},
+  ]){
+    const f=setup(1);
+    f.b.effects={hidden:1};
+    change(f);
+    assert.equal(f.plan(),undefined);
+  }
+});
+
+test("A volley hitting a companion uses existing death saves after the first dart drops them",()=>{
+  const {b,ally,run}=setup(1);
+  b.effects={hidden:1};
+  ally.currentHp=1;
+  run();
+  run({kind:"counter",tier:null});
+  assert.equal(ally.currentHp,0);
+  assert.equal(b.deathSaves[ally.id].failures,2);
+  assert.equal(b.frame.hp,50);
+});
+
+function againstMage(){
+  const f=setup(1),{b,pc,mage}=f;
+  b.phase="player";b.initiative.currentIndex=0;
+  b.frame.party=[];b.initiative.combatants.splice(1,1);
+  pc.spells.prepared.push("Magic Missile");
+  pc.spells.cantripsKnown=["Fire Bolt"];
+  mage.position.q=13; // Outside Counterspell range but within Magic Missile range.
+  return f;
+}
+
+test("One Mage Shield stops every dart and expires on the Mage's next turn",()=>{
+  const {b,pc,mage,run}=againstMage();
+  run({kind:"cast",spell:"Magic Missile",tier:1,target:mage.id},()=>assert.fail("Shield stops damage rolls"));
+  assert.equal(mage.currentHp,40);
+  assert.deepEqual(b.spentReactions,[mage.id]);
+  assert.equal(b.effects["mage:mage-id:1"],1);
+  assert.equal(mage.conditions.find(s=>s.id==="shield").spellLevel,1);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  run({kind:"end"});
+  run();
+  assert.equal(mage.conditions.some(s=>s.id==="shield"),false);
+  assert.equal(b.effects["mage:mage-id:1"],2);
+});
+
+test("Mage Shield turns a narrow spell attack hit into a miss, never a critical hit",()=>{
+  for(const face of [6,20]){
+    const {b,mage,run}=againstMage();
+    run({kind:"cast",spell:"Fire Bolt",tier:0,target:mage.id},n=>n===20?face:1);
+    assert.equal(mage.currentHp,face===6?40:36);
+    assert.equal(!!b.spentReactions?.includes(mage.id),face===6);
+  }
+});
+
+test("A blockable melee hit can trigger Mage Shield before damage",()=>{
+  const {b,mage,run}=againstMage();
+  mage.position.q=1;
+  run({kind:"strike",target:mage.id},()=>10);
+  assert.equal(mage.currentHp,40);
+  assert.equal(b.effects["mage:mage-id:1"],1);
+});
+
+test("Mage Shield shares reaction and slot limits, needs speech but not sight",()=>{
+  const r=createResolver(()=>1);
+  for(const id of ["silenced","surprised","no_reactions","slow","stunned","blinded"]){
+    const {b,pc,mage}=againstMage();
+    mage.conditions.push({id,name:id,source:pc.id,duration:1});
+    b.effects={"mage:mage-id:1":4};
+    assert.equal(mageShield(b,pc,mage,r),id==="blinded");
+    assert.equal(b.effects["mage:mage-id:2"],id==="blinded"?1:undefined);
+    assert.equal(mageShield(b,pc,mage,r),false);
+  }
+  const {b,mage,pc}=againstMage();
+  b.spentReactions=[mage.id];
+  assert.equal(mageShield(b,pc,mage,r),false);
+  assert.equal(b.effects,undefined);
+  b.spentReactions=[];
+  b.effects=Object.fromEntries([4,3,3,3,1].map((n,i)=>["mage:mage-id:"+(i+1),n]));
+  assert.equal(mageShield(b,pc,mage,r),false);
+});
+
+test("A companion can interrupt Mage Shield, without refunding the Mage's slot or reaction",()=>{
+  const {b,pc,mage,ally}=setup(1);
+  ally.id="companion-eldric-stormweaver";
+  b.partyResources[ally.id]={used:{}};
+  const r=createResolver(()=>assert.fail("Counterspell automatic against Shield"));
+  assert.equal(mageShield(b,pc,mage,r),false);
+  assert.deepEqual(b.spentReactions,[mage.id,ally.id]);
+  assert.equal(b.effects["mage:mage-id:1"],1);
+  assert.equal(mage.conditions.length,0);
+});

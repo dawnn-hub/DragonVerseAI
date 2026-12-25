@@ -40,24 +40,26 @@ type Token={name:string;position:Hex;friendly:boolean};
 export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,focus,sight}:{
   origin:Hex;initial:Hex;tokens:Token[];spell:string;moving:boolean;close:()=>void;submit:(to:Hex)=>void;
   busy:boolean;focus?:string;sight?:Battle["sight"]}){
+  const spikes=spell.toLowerCase()==="spike growth";
+  const bolt=spell.toLowerCase()==="call lightning";
   const moon=spell.toLowerCase()==="moonbeam";
   const sphere=spell.toLowerCase()==="flaming sphere";
-  const range=sphere&&moving?6:moon&&!moving?24:12;
+  const range=spikes?30:sphere&&moving?6:moon&&!moving?24:12;
   const [center,choose]=useState(hexDistance(origin,initial)<=range?initial:origin);
   const [view,pan]=useState(center);
-  const near=tokens.filter(t=>hexDistance(t.position,center)<=(moon||sphere?1:0));
+  const near=tokens.filter(t=>hexDistance(t.position,center)<=(spikes?4:moon||sphere||bolt?1:0));
   const legal=hexDistance(origin,center)<=range;
   return <Dialog open onOpenChange={open=>{if(!open)close()}}><DialogContent className="max-h-[95vh] overflow-y-auto">
-    <DialogTitle className="capitalize">{moving?"Move ":"Place "}{spell}</DialogTitle>
-    <DialogDescription>Choose a hex within {range*5} ft of {moving?sphere?"the sphere":"the beam":"you"}. Amber hexes show the affected area.
-      {moving?sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
+    <DialogTitle className="capitalize">{bolt?"Aim ":moving?"Move ":"Place "}{spell}</DialogTitle>
+    <DialogDescription>Choose a hex within {range*5} ft of {moving?bolt?"the storm center":sphere?"the sphere":"the beam":"you"}. Amber hexes show the affected area.
+      {moving?bolt?" Calling a bolt takes an action.":sphere?" Choose a creature to ram or an empty hex to move. Costs a bonus action.":" Moving the beam takes an action.":focus?" Replaces "+focus+".":" Requires concentration."}</DialogDescription>
     <div className="relative w-[min(75vw,42vh,380px)] aspect-square mx-auto">
       {Array.from({length:121},(_,i)=>{
         const q=i%11-5,r=Math.floor(i/11)-5,to={q:view.q+q,r:view.r+r};
         if(Math.abs(q+r)>5)return null;
         const token=tokens.find(t=>hexDistance(t.position,to)===0);
-        const affected=hexDistance(center,to)<=(moon||sphere?1:0);
-        const label=token?.name??(moving&&!hexDistance(origin,to)?sphere?"Orb":"Beam":"");
+        const affected=hexDistance(center,to)<=(spikes?4:moon||sphere||bolt?1:0);
+        const label=token?.name??(moving&&!hexDistance(origin,to)?bolt?"Storm":sphere?"Orb":"Beam":"");
         const tile=sight?.rows[to.r-sight.r]?.[to.q-sight.q];
         const disabled=hexDistance(origin,to)>range||tile==="#"||!!sight&&!tile;
         return <button key={i} disabled={disabled||busy} type="button" aria-label={label+" hex "+to.q+", "+to.r}
@@ -75,6 +77,6 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
     </div>
     <p className="text-sm">{hexDistance(origin,center)*5} ft · {near.map(t=>t.name).join(", ")||"Empty area"}</p>
     {near.some(t=>t.friendly)&&<p className="text-amber-500">Your party is inside the area.</p>}
-    <Button disabled={busy||!legal} onClick={()=>submit(center)}>{moving?sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
+    <Button disabled={busy||!legal} onClick={()=>submit(center)}>{moving?bolt?"Call another bolt":sphere?"Move or ram":"Move beam":"Cast "+spell}</Button>
   </DialogContent></Dialog>;
 }

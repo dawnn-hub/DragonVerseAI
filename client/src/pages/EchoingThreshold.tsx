@@ -309,6 +309,7 @@ interface CombatState {
   serverPhase?:Battle["phase"];
   walkSpeed?:number;
   ready?:Battle["ready"];
+  dispelTargets?:Battle["dispelTargets"];
   counter?:Battle["counter"];
   guardTiers?:Battle["guardTiers"];
   spellZone?:Battle["spellZone"];
@@ -1497,7 +1498,7 @@ function applySnapshot(state:CombatState,b:Battle,lines:string[]):CombatState{
     const update=[...f.enemies,...f.party].find(x=>x.id===a.id)!;
     return {...a,...update,isActive:update.currentHp>0};
   };
-  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
+  return {...state,battleEdition:b.rules.edition,smite:b.smite,stepSources:b.stepSources,foePhase:b.boss,choices:b.choices,features:b.features,wild:b.wild,playerMaxHp:b.maxHp,cunning:b.cunning,usedResources:b.resources,victory:b.victory,serverPhase:b.phase,sight:spellLight(b),walkSpeed:currentSpeed(b),ready:b.ready,counter:b.counter,dispelTargets:b.dispelTargets,guardTiers:b.guardTiers,spellZone:b.spellZone,readyOptions:b.readyOptions,grip:b.grip,dragExtra:dragCost(b),pendingHit:b.pending,opportunity:b.opportunity,playerUsedDisengage:!!b.disengaged,battle:b.id,turnOrder:b.initiative.combatants,
     currentTurnIndex:b.initiative.currentIndex,initiativeState:b.initiative,roundNumber:b.round,
     playerDeathSaves:b.deathSaves?.player??{successes:0,failures:0,stable:false},
     playerCurrentHp:f.hp,playerIsUnconscious:!f.hp,playerTemporaryHp:f.temp,playerConditions:f.conditions,
@@ -5492,8 +5493,9 @@ export default function EchoingThreshold() {
   // Comprehensive spell resolution for combat
   const [protect,protectWith]=useState(0);
   useEffect(()=>protectWith(0),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  const [dispelTier,setDispelTier]=useState<number>();
   const [zoneAim,aimZone]=useState<{spell:string;tier:number;moving:boolean}>();
-  useEffect(()=>aimZone(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
+  useEffect(()=>{aimZone(undefined);setDispelTier(undefined)},[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
@@ -5580,7 +5582,14 @@ export default function EchoingThreshold() {
     
     if(combatState.serverPhase){
       const slug=spellName.toLowerCase().replace(/[-_]/g," ");
-      if(combatState.battleEdition==="2014"&&["moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+      if(combatState.battleEdition==="2014"&&slug==="dispel magic"){
+        if(!combatState.dispelTargets?.length)toast({title:"No ongoing spell to dispel",description:"No slot spent."});
+        else setDispelTier(castLevel);
+        return false;
+      }
+      if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
+        return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
+      if(combatState.battleEdition==="2014"&&["spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
         aimZone({spell:slug,tier:castLevel,moving:false});
         return false;
       }
@@ -5592,8 +5601,8 @@ export default function EchoingThreshold() {
         toast({title:"Select an enemy",description:spellEffect.areaOfEffect?"Choose an enemy to aim the area spell.":"This spell needs a target."});
         return false;
       }
-      const hold=spellName.trim().toLowerCase().replace(/[-_]/g," ")==="hold person";
-      const count=hold?Math.min(castLevel-1,combatState.enemies.filter(e=>e.currentHp>0).length):projectileCount(spellName,castLevel,character.level);
+      const hold=slug==="hold person"||slug==="hold monster";
+      const count=hold?Math.min(castLevel-(slug==="hold monster"?4:1),combatState.enemies.filter(e=>e.currentHp>0).length):projectileCount(spellName,castLevel,character.level);
       if(count>1&&combatState.battle&&combatState.enemies.filter(e=>e.currentHp>0).length>1){
         setVolley({battle:combatState.battle,round:combatState.roundNumber,spell:spellName,tier:castLevel,
           hold,targets:hold?[target,...Array<string>(count-1).fill("")]:Array<string>(count).fill(target)});
@@ -6232,7 +6241,7 @@ export default function EchoingThreshold() {
             <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto border-amber-800 bg-stone-950 text-amber-100">
               <DialogHeader>
                 <DialogTitle>{volley.spell} · {volley.tier?"Level "+volley.tier:"Cantrip"}</DialogTitle>
-                <DialogDescription className="text-stone-300">{volley.hold?"Choose distinct humanoids. Extra targets are optional.":"Focus fire or split the attack. Choose a target for each projectile."}</DialogDescription>
+                <DialogDescription className="text-stone-300">{volley.hold?"Choose distinct targets within 30 feet of each other. Extra targets are optional.":"Focus fire or split the attack. Choose a target for each projectile."}</DialogDescription>
               </DialogHeader>
               {volley.targets.map((id,i)=>
                 <label key={i} className="flex items-center gap-3">
@@ -6250,6 +6259,16 @@ export default function EchoingThreshold() {
               <Button variant="ghost" disabled={turnBusy} onClick={()=>setVolley(null)}>Cancel</Button>
             </DialogContent>
           </Dialog>}
+        {dispelTier&&combatState&&isPlayerTurnGlobal&&<Dialog open onOpenChange={open=>{if(!open)setDispelTier(undefined)}}>
+          <DialogContent className="max-h-[85vh] overflow-y-auto">
+            <DialogTitle>Dispel Magic · Level {dispelTier}</DialogTitle>
+            <DialogDescription>Choose one target within 120 feet. Each spell above level {dispelTier} requires a separate check. This can remove beneficial spells too.</DialogDescription>
+            {combatState.dispelTargets?.map(t=><Button variant="outline" className="h-auto whitespace-normal" key={t.id} disabled={turnBusy}
+              onClick={async()=>{if(await playerAction({kind:"cast",spell:"Dispel Magic",tier:dispelTier,target:t.id}))setDispelTier(undefined)}}>
+              {t.name} · {t.spells.join(", ")}
+            </Button>)}
+          </DialogContent>
+        </Dialog>}
         {zoneAim&&combatState&&isPlayerTurnGlobal&&<ZoneAim spell={zoneAim.spell} moving={zoneAim.moving}
           origin={zoneAim.moving&&combatState.spellZone?combatState.spellZone.center:combatState.playerCombatPosition}
           initial={selectedEnemy?.position??combatState.spellZone?.center??combatState.playerCombatPosition}
@@ -6265,7 +6284,8 @@ export default function EchoingThreshold() {
           <dialog ref={node=>{if(node&&!node.open)node.showModal()}} aria-labelledby="incoming-spell"
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"counter",tier:null})}}
             className="m-auto max-w-[min(27rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
-            <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}</h2>
+            <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}{combatState.counter.targetName&&" at "+combatState.counter.targetName}</h2>
+            {combatState.counter.center&&<p>Blast centered on hex {combatState.counter.center.q}, {combatState.counter.center.r} · 20 ft radius</p>}
             <p className="my-3">Level {combatState.counter.tier} · Choose one reaction or let the spell resolve.</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
@@ -6396,6 +6416,12 @@ export default function EchoingThreshold() {
               {combatState.spellZone?.name==="flaming sphere"&&
                 <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerBonusUsed}
                   onClick={()=>aimZone({spell:"flaming sphere",tier:combatState.spellZone!.tier,moving:true})}>Move or ram · Bonus</Button>}
+              {combatState.spellZone?.name==="witch bolt"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"moveZone",to:combatState.spellZone!.center})}>Witch Bolt · 1d12 · Action</Button>}
+              {combatState.spellZone?.name==="call lightning"&&!!combatState.playerConcentration?.roundsCast&&
+                <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>aimZone({spell:"call lightning",tier:combatState.spellZone!.tier,moving:true})}>Call another bolt · Action</Button>}
               {combatState.spellZone?.name==="moonbeam"&&!!combatState.playerConcentration?.roundsCast&&
                 <Button size="sm" variant="outline" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>aimZone({spell:"moonbeam",tier:combatState.spellZone!.tier,moving:true})}>Move Moonbeam · Action</Button>}

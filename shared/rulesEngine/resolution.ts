@@ -4,7 +4,7 @@ import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 export type Die = (sides:number)=>number;
 export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
 export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
-export type Status={id:string;name:string;source:string;duration:number};
+export type Status={spellLevel?:number;mageArmorAC?:number;id:string;name:string;source:string;duration:number};
 export type Defense={
   resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
   conditions?:Status[]; temporaryHp?:number;
@@ -42,13 +42,13 @@ export function extraAC(list:Status[]=[]){
 }
 export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
   const ids=active(list);
-  const total=(ids.has("mage_armor")?Math.max(base,mageBase):base)+extraAC(list);
+  const total=(ids.has("mage_armor")?Math.max(base,mageBase,...list.filter(s=>s.id==="mage_armor"&&s.duration!==0).map(s=>s.mageArmorAC??0)):base)+extraAC(list);
   return ids.has("barkskin")?Math.max(16,total):total;
 }
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  inspire?:(needed:number)=>number;parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
+  inspire?:(needed:number)=>number;parry?:()=>void;castShield?:()=>boolean;attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
 };
 export type DamageOptions={greatWeapon?:boolean;savage?:number;brutal?:number;onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
@@ -114,7 +114,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
       a.parry!();
       hit=false;
       events.push({kind:"reaction",message:a.target+" · Parry raises AC to "+(ac+2)});
-    }else if(a.reaction==="shield"&&canShield){
+    }else if(canShield&&(a.reaction==="shield"||a.castShield?.())){
       reaction="shield"; hit=false;
       events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
     } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge&&canDodge) reaction="uncanny_dodge";

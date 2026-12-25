@@ -61,6 +61,7 @@ export function canRelease(b:Battle,targetId:string){
   const foe=b.frame.enemies.find(a=>a.id===targetId);
   const m=b.monsters.find(a=>a.id===targetId);
   if(!foe?.currentHp||!m||!MONSTER_REGISTRY[m.template])return false;
+  if(ready.spell==="hold monster"&&MONSTER_REGISTRY[m.template].type==="undead")return false;
   if(ready.spell==="hold person"&&MONSTER_REGISTRY[m.template].type!=="humanoid")return false;
   return hexDistance(b.position,foe.position)*5<=ready.reach&&sees(b,observer(b),foe);
 }
@@ -68,7 +69,7 @@ export function canRelease(b:Battle,targetId:string){
 export function releaseSpell(hero:Character,b:Battle,targetId:string,r:Engine){
   const {spell,tier}=b.ready??{};
   if(!spell||tier===undefined||!canRelease(b,targetId))throw new RangeError("Spell release unavailable");
-  castSpell(b,hero,{kind:"cast",spell,tier,target:targetId,targets:spell==="hold person"?[targetId]:undefined},
+  castSpell(b,hero,{kind:"cast",spell,tier,target:targetId,targets:spell==="hold person"||spell==="hold monster"?[targetId]:undefined},
     r,undefined,undefined,{phase:"release"});
   b.reacted=true;
 }

@@ -20,7 +20,15 @@ Ready spends the action, components and slot at preparation. Supported single-ta
 
 The server tracks Moonbeam, Cloud of Daggers, Create Bonfire and Flaming Sphere in the battle snapshot. Their timing differs on placement, entry and turn boundaries. Moonbeam moves on later turns with an action. Flaming Sphere can move and ram by bonus action. Both illuminate targets in dark encounters. The map treats blocked terrain as solid and has no loose-object ignition or shapechanger reversion. Run `npm run test:combat` for these paths. With a disposable PostgreSQL server, matching DATABASE_URL and TEST_ORIGIN, run `node --import tsx tests/innSpellReplay.mjs` to verify concurrent replies, reload and slot expenditure.
 
-Open combat work includes reactions to a wider enemy spell list, companion spell interruptions, generalized Ready triggers and movement, dispelling, additional persistent effects, source-specific visibility, mounted combat, summons, additional component data, and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+### 2014 Inn spell combat
+
+Dispel Magic lists registered ongoing spells on creatures and the current area. It uses each recorded cast level, makes a separate check above the selected slot and preserves unrelated effects. Removing one recipient preserves the caster’s concentration for the others. Instantaneous spell consequences and ordinary conditions stay in place. There is no object targeting yet.
+
+Spirit Guardians follows its caster and protects visible companions automatically. Call Lightning uses the initial caster location as the storm center and allows new bolts on subsequent turns. The game estimates overhead clearance by biome and has no storm damage bonus. Witch Bolt tracks one enemy until the link breaks. Spike Growth affects ground movement, including forced travel. Hold Monster shares the paralysis and end-of-turn saves used by Hold Person.
+
+Mages can use Mage Armor, Greater Invisibility, Shield, Counterspell, Magic Missile and Fireball. The single-player AI limits Fireball to one attempt after the opening round against a healthy group. The Mage can switch missiles to a companion when the hero is unavailable or protected. Eldric can automatically use Shield or Counterspell and Pip can use Uncanny Dodge. These reactions compete for the same reaction budget as opportunity attacks.
+
+Open combat work includes manual player interruption of reactive Mage Shield, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Web, Entangle, Hunger of Hadar and Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 

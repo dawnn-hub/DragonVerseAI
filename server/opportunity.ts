@@ -1,3 +1,4 @@
+import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
 import {inspiration} from "./divineFeatures";
 import {wildBite} from "./primalFeatures";
@@ -123,14 +124,15 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:f.enemies.filter(e=>e.currentHp&&threatens(b,e,player)).map(e=>e.position),
-    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
+    enemy:{...def,...a,specialResistances:[]}},die,false,!ranged,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),mageShield:resolver=>mageShield(b,hero,a,resolver),reckless:b.reckless==="active"});
   b.reacted=true;
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
 }
 
-export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine,source:string){
+export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine,hero:Character){
+  const source=hero.id;
   for(const a of b.frame.party){
     if(!mover.currentHp||!canSeeAndReact(b,a,mover)||!leaving(a,mover,next,5))continue;
     const npc=innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id)!;
@@ -143,7 +145,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     }
     (b.spentReactions??=[]).push(a.id);
     r.events.push({kind:"reaction",message:npc.name+" · Opportunity attack"});
-    const attack=r.attack({...attackVision(b,a,mover),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
+    const attack=r.attack({...attackVision(b,a,mover),castShield:()=>mageShield(b,hero,mover,r),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
       mods:[{name:"Attack",value:weapon.toHit}],advantages:consumeHelp(b,a.id,mover.id),inspire:inspiration(b,a,r),attacker:a.conditions,defender:mover.conditions});
     reveal(b,a,source);
     if(!attack.hit)continue;

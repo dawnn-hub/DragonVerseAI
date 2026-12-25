@@ -22,7 +22,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   spell:SpellEffect,shared:number,dc:number,name:string,origin:Hex,
   contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string){
   if(b.rules.edition!=="2014"||!spell.damage||!spell.areaOfEffect||
-    ["word of radiance","acid splash","spirit guardians"].includes(name))return;
+    ["word of radiance","acid splash"].includes(name))return;
   const f=b.frame,stat=spell.save,type=String(spell.damage.type),dice=String(Math.max(0,shared));
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
   const selfRange=spell.selfOnly||spell.range?.toLowerCase().startsWith("self");

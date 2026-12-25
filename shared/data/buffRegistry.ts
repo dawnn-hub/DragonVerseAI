@@ -784,6 +784,7 @@ export const SPELL_TO_BUFF_MAP: Record<string, string> = {
   'enlarge/reduce': 'enlarge',
   'enlarge': 'enlarge',
   'reduce': 'reduce',
+  'hold monster': 'hold_person',
   'hold person': 'hold_person',
   'blindness': 'blindness',
   'blindness/deafness': 'blindness',

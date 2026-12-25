@@ -107,6 +107,8 @@ export function innParty(playerLevel: number): Companion[] {
           { name: "Rapier", damage: `1d8+${primaryMod}`, toHit: primaryMod + profBonus },
           { name: "Dagger (Thrown)", damage: `1d4+${primaryMod}`, toHit: primaryMod + profBonus }
         ];
+        if (playerLevel >= 5) abilities.push("Uncanny Dodge");
+        if (playerLevel >= 7) abilities.push("Evasion");
         abilities = abilities.map(a => a === 'Sneak Attack' ? `Sneak Attack (${sneakDice}d6)` : a);
         break;
       case 'wizard':

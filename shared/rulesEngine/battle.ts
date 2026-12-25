@@ -9,7 +9,7 @@ const coord=z.number().int().min(-4096).max(4096);
 const pos=z.object({q:coord,r:coord}).strict();
 const hp=z.number().int().min(0).max(100000);
 const level=z.number().int().min(1).max(20);
-const conditions=z.array(z.object({id,name:id,source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
+const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,temporaryHp:hp,conditions});
 export const setup=z.object({
   resources:z.object({features:z.record(z.string().regex(/^[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
@@ -93,9 +93,10 @@ export type Battle={
   walk?:Hex[];
   ready?:{weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string};
+  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
-  counter?:{caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
+  dispelTargets?:{id:string;name:string;spells:string[]}[];
+  counter?:{target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};
   opportunity?:{readied?:boolean;ranged?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   surged?:boolean;

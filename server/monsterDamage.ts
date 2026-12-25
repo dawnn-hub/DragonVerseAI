@@ -1,10 +1,19 @@
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getAbilityMod} from "@shared/combatStats";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
-import type {createResolver,DamageOptions,Part} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,type createResolver,type DamageOptions,type Part,type Trace} from "@shared/rulesEngine/resolution";
 
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["enemies"][number];
+
+// The Mage currently concentrates only on its own Greater Invisibility.
+const mageFocus=(a:Actor)=>a.conditions.find(c=>c.source===a.id&&c.id==="greater_invisibility"&&c.duration!==0);
+export function pruneEnemyFocus(a:Actor,events:Trace,failed=false){
+  const focus=mageFocus(a);
+  if(!focus||!failed&&a.currentHp&&!cannotAct(active(a.conditions)))return;
+  a.conditions=a.conditions.filter(s=>s!==focus);
+  events.push({kind:"effect",message:"Mage · concentration broken · "+focus.name});
+}
 
 // The attack, spell or reaction owns its dice stream. Resolve survival
 // before the caller can declare a kill, end combat or issue a receipt.
@@ -40,6 +49,13 @@ export function monsterDamage(b:Battle,a:Actor){
     if(!hp&&a.currentHp&&b.regeneration?.[a.id]!=="pending")log("defeated!");
     a.currentHp=hp;
     a.temporaryHp=hit.temporaryHp;
+    if(mageFocus(a)){
+      const dc=Math.max(10,Math.floor(hit.total/2));
+      const failed=!!hp&&!cannotAct(active(a.conditions))&&hit.total>0&&
+        !r.save(def.name+" · concentration","con",m.savingThrows?.con??getAbilityMod(m.abilityScores.con),
+          b.rules.edition==="2024"?Math.min(30,dc):dc,a.conditions);
+      pruneEnemyFocus(a,r.events,failed);
+    }
     return {hp,temporaryHp:a.temporaryHp};
   };
 }

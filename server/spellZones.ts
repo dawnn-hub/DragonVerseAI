@@ -1,8 +1,12 @@
+import {observer,sees} from "./battleVision";
+import {coverBetween} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod} from "@shared/combatStats";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {key,type Battle} from "@shared/rulesEngine/battle";
-import type {createResolver} from "@shared/rulesEngine/resolution";
+import {innParty} from "@shared/innParty";
+import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
+import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
@@ -12,16 +16,20 @@ import {monsterDamage} from "./monsterDamage";
 type Engine=ReturnType<typeof createResolver>;
 type Zone=NonNullable<Battle["spellZone"]>;
 const bonfire="create bonfire",moon="moonbeam",daggers="cloud of daggers",sphere="flaming sphere";
+const spikes="spike growth";
+const witch="witch bolt";
+const guardians="spirit guardians",lightning="call lightning";
 const log=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
-export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere].includes(name);
-const inside=(z:Zone,p:Hex)=>hexDistance(z.center,p)<=(z.name===moon||z.name===sphere?1:0);
+export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes].includes(name);
+const inside=(z:Zone,p:Hex)=>hexDistance(z.center,p)<=(z.name===spikes?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
 function current(b:Battle){
   const z=b.spellZone;
   if(!z)return;
-  if(!isZone(z.name,b.rules.edition)||b.frame.focus?.spellName!==z.name||z.rounds<=0){
+  if((z.name!==witch&&!isZone(z.name,b.rules.edition))||b.rules.edition!=="2014"||b.frame.focus?.spellName!==z.name||z.rounds<=0){
     delete b.spellZone;
     return;
   }
+  if(z.name===guardians)z.center={...b.position};
   return z;
 }
 function position(b:Battle,id:string){
@@ -29,14 +37,76 @@ function position(b:Battle,id:string){
     b.frame.enemies.find(a=>a.id===id)?.position;
 }
 
+// Witch Bolt is anchored to one creature. Losing sight alone does not
+// end the connection, but total cover and distance do, even mid-move.
+export function checkWitchBolt(b:Battle,events:Trace,otherAction=false){
+  const z=b.spellZone;
+  if(z?.name!==witch)return;
+  if(!current(b))return;
+  const foe=b.frame.enemies.find(a=>a.id===z.target);
+  if(!otherAction&&foe?.currentHp&&hexDistance(b.position,foe.position)*5<=(z.reach??30)&&
+    coverBetween(b,b.position,foe.position)!=="total"){
+    z.center={...foe.position};
+    return foe;
+  }
+  delete b.spellZone;
+  delete b.frame.focus;
+  events.push({kind:"effect",message:"Witch Bolt ends · "+(otherAction?"another action used":"connection broken")});
+}
+
+// Difficult terrain from multiple sources does not stack. Keep the
+// generated encounter map immutable and leave blocked cells unchanged.
+export function spikeCost(b:Battle,to:Hex,base:number){
+  const z=current(b);
+  return base&&z?.name===spikes&&inside(z,to)&&coverBetween(b,z.center,to)!=="total"?Math.max(base,10):base;
+}
+export function spikeTerrain(b:Battle,map:Record<string,number>,id="player"){
+  const z=current(b);
+  if(z?.name!==spikes||z.unaware?.includes(id))return map;
+  const costs={...map};
+  for(let q=z.center.q-4;q<=z.center.q+4;q++)for(let r=z.center.r-4;r<=z.center.r+4;r++){
+    const to={q,r},k=key(to);
+    if(map[k])costs[k]=spikeCost(b,to,map[k]);
+  }
+  return costs;
+}
+
+// The aura changes speed while inside, not the movement cost per tile.
+// A creature entering after spending half its movement stops there. Leaving
+// the aura restores its normal speed minus distance already traveled.
+function protectedFromAura(b:Battle,z:Zone,id:string,p:Hex){
+  return id==="player"||z.exempt?.includes(id)||coverBetween(b,z.center,p)==="total";
+}
+export function zonePath(b:Battle,id:string,path:Hex[],map:Record<string,number>,budget:number){
+  const z=current(b);
+  let prior=position(b,id),spent=0;
+  if(z?.name===spikes){
+    for(let i=0;i<path.length;i++){
+      spent+=spikeCost(b,path[i],map[key(path[i])]??5);
+      if(spent>budget)return path.slice(0,i);
+    }
+    return path;
+  }
+  if(z?.name!==guardians||!prior||z.exempt?.includes(id)||id==="player")return path;
+  for(let i=0;i<path.length;i++){
+    const reduced=inside(z,prior)&&!protectedFromAura(b,z,id,prior);
+    spent+=map[key(path[i])]??5;
+    if(spent>(reduced?Math.floor(budget/2):budget))return path.slice(0,i);
+    prior=path[i];
+  }
+  return path;
+}
+
 function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string){
   const p=position(b,id);
   if(!p||!inside(z,p)||dead(b,id))return;
+  if(z.name===guardians&&protectedFromAura(b,z,id,p))return;
   const enemy=b.frame.enemies.find(a=>a.id===id);
   if(enemy&&!enemy.currentHp)return;
   const spell=getSpellEffect(z.name);
   if(!spell?.damage)return;
-  const count=z.name===moon||z.name===sphere?z.tier:z.name===daggers?2*z.tier:
+  const type=z.name===guardians&&z.damageType==="necrotic"?"necrotic":spell.damage.type;
+  const count=z.name===spikes?2:z.name===moon||z.name===sphere||z.name===guardians?z.tier:z.name===daggers?2*z.tier:
     1+Number(hero.level>=5)+Number(hero.level>=11)+Number(hero.level>=17);
   const amount=r.roll(z.name,spell.damage.sides,count,0).total;
   if(enemy){
@@ -44,13 +114,55 @@ function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string){
     const m=MONSTER_REGISTRY[def.template],stat=spell.save;
     const saved=!!stat&&r.save(def.name,stat,m.savingThrows?.[stat]??getAbilityMod(m.abilityScores[stat]),z.dc,enemy.conditions);
     if(saved&&!spell.saveHalf)return;
-    monsterDamage(b,enemy)(r,[{name:z.name,type:String(spell.damage.type),dice:String(amount),magic:true}],{half:saved});
+    monsterDamage(b,enemy)(r,[{name:z.name,type,dice:String(amount),magic:true}],{half:saved});
     log(r,def.name+" · "+z.name+" · "+enemy.currentHp+" HP remaining");
   }else{
-    friendlyArea(b,hero,r,{...spell,areaOfEffect:spell.areaOfEffect??{type:"cube",size:5}},
+    friendlyArea(b,hero,r,{...spell,damage:{...spell.damage,type},areaOfEffect:spell.areaOfEffect??{type:"cube",size:5}},
       amount,z.dc,z.name,z.center,()=>true,undefined,undefined,id);
     current(b); // Concentration can break on the caster's own damage.
   }
+}
+
+// The cloud stays over the original casting location. Unlike an entry
+// hazard each bolt is a simultaneous event with one shared damage roll.
+function validateBolt(b:Battle,origin:Hex,to:Hex){
+  if(hexDistance(origin,to)>12)throw new RangeError("Aim under the cloud within 60 feet of its center");
+  if(!sees(b,observer(b),{id:"bolt",position:to,conditions:[]}))throw new RangeError("You must see the strike point");
+}
+function bolt(b:Battle,hero:Character,r:Engine,z:Zone,to:Hex){
+  const spell=getSpellEffect(lightning)!;
+  const hit=(p:Hex)=>hexDistance(to,p)<=1;
+  const amount=r.roll(lightning,10,z.tier,0).total;
+  log(r,"Call Lightning · strike at "+key(to));
+  for(const a of b.frame.enemies){
+    if(!a.currentHp||!hit(a.position))continue;
+    const def=b.monsters.find(m=>m.id===a.id)!,m=MONSTER_REGISTRY[def.template];
+    const saved=r.save(def.name,"dex",m.savingThrows?.dex??getAbilityMod(m.abilityScores.dex),z.dc,a.conditions);
+    monsterDamage(b,a)(r,[{name:lightning,type:"lightning",dice:String(amount),magic:true}],{half:saved});
+    log(r,def.name+" · "+a.currentHp+" HP remaining");
+  }
+  friendlyArea(b,hero,r,{...spell,areaOfEffect:{type:"sphere",size:5}},amount,z.dc,lightning,to,hit);
+  current(b);
+}
+
+// NPCs who did not see the transformation get a Perception check before
+// planning their route. The caster knows where they created the hazard.
+function hiddenSpikes(b:Battle,r:Engine,z:Zone){
+  const concealed:string[]=[];
+  for(const a of [...b.frame.enemies,...b.frame.party]){
+    if(!a.currentHp||sees(b,a,{id:"ground",position:z.center,conditions:[]}))continue;
+    const def=b.monsters.find(m=>m.id===a.id),monster=def&&MONSTER_REGISTRY[def.template];
+    const npc=!monster&&b.levels?innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id):undefined;
+    const cls=npc&&NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
+    const wis=monster?.abilityScores.wis??(npc&&cls?getScaledAbilityScores(cls.baseStats,cls.primaryAbility,npc.level).wis:10);
+    const bonus=monster?.skills?.perception??getAbilityMod(wis);
+    const ids=active(a.conditions),label=def?.name??npc?.name??a.id;
+    const low=ids.has("poisoned")||ids.has("frightened");
+    const check=r.roll(label+" · spot Spike Growth DC "+z.dc,20,low?2:1,bonus,low?"low":"sum");
+    if(check.total<z.dc)concealed.push(a.id);
+    log(r,label+(check.total>=z.dc?" spotted the spikes":" did not recognize the hazard"));
+  }
+  return concealed;
 }
 
 // 2014 Sage Advice: placing or moving an area over a creature isn't entry.
@@ -58,8 +170,18 @@ function damage(b:Battle,hero:Character,r:Engine,z:Zone,id:string){
 export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:number,dc:number,center:Hex,rounds:number){
   if(!isZone(name,b.rules.edition))throw new RangeError("Unsupported persistent spell");
   const z:Zone={name,tier,dc,center:{...center},rounds,entered:[],turn:b.round+":player"};
+  if(name===guardians){
+    z.center={...b.position};
+    z.exempt=b.frame.party.filter(a=>sees(b,observer(b),a)).map(a=>a.id);
+    const alignment=(hero.backgroundDetails as {alignment?:string}|null)?.alignment??"";
+    z.damageType=/evil|^[lcn]e$/i.test(alignment.trim())?"necrotic":"radiant";
+    log(r,"Spirit Guardians · "+z.damageType+" · "+z.exempt.length+" companions protected");
+  }
+  if(name===spikes)z.unaware=hiddenSpikes(b,r,z);
+  if(name===lightning)z.center={...b.position};
   b.spellZone=z;
   log(r,name+" · "+key(center)+" · "+rounds+" rounds");
+  if(name===lightning)bolt(b,hero,r,z,center);
   if(name===bonfire){
     for(const id of [...b.frame.enemies,...b.frame.party].map(a=>a.id).concat("player"))
       damage(b,hero,r,z,id);
@@ -80,12 +202,27 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
       return;
     }
   }
-  if(z.name!==bonfire&&z.name!==sphere)damage(b,hero,r,z,id);
+  if(z.name===spikes)return;
+  if(z.name===witch){checkWitchBolt(b,r.events);return;}
+  if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning)damage(b,hero,r,z,id);
 }
 
-export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex){
+export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
-  if(!z||z.name===sphere||!p||inside(z,prior)||!inside(z,p)||z.entered.includes(id))return;
+  if(z?.name===witch){checkWitchBolt(b,r.events);return;}
+  if(!z||z.name===sphere||z.name===lightning||!p||z.entered.includes(id))return;
+  if(z.name===spikes){
+    // Every edge of normal or forced travel is resolved separately. A
+    // teleport covers no ground and merely standing here is harmless.
+    if(teleported||!hexDistance(p,prior)||!inside(z,p)||coverBetween(b,z.center,p)==="total")return;
+    if(z.unaware?.includes(id))z.unaware=z.unaware.filter(a=>a!==id);
+    damage(b,hero,r,z,id);
+    return;
+  }
+  if(z.name===guardians){
+    if(protectedFromAura(b,z,id,p)||inside(z,prior)&&!protectedFromAura(b,z,id,prior))return;
+  }else if(inside(z,prior))return;
+  if(!inside(z,p))return;
   z.entered.push(id);
   damage(b,hero,r,z,id);
 }
@@ -107,6 +244,11 @@ function occupants(b:Battle){
 
 // Validate before the slot, concentration, and potential Counterspell are spent.
 export function validateZoneTarget(b:Battle,name:string,to:Hex){
+  if(name===lightning){
+    // Encounters have a biome but no roof-height or weather simulation.
+    if(b.biome==="dungeon"||b.biome==="cave")throw new RangeError("Call Lightning needs space for an overhead cloud");
+    validateBolt(b,b.position,to);
+  }
   if(name===sphere&&occupants(b).has(key(to)))throw new RangeError("Flaming Sphere requires an unoccupied space");
 }
 
@@ -142,6 +284,24 @@ function rollSphere(b:Battle,hero:Character,r:Engine,z:Zone,to:Hex,terrain:Recor
 
 export function moveZone(b:Battle,hero:Character,r:Engine,to:Hex,terrain?:Record<string,number>){
   const z=current(b);
+  if(z?.name===witch){
+    if(b.frame.action||b.slots)throw new RangeError("Sustaining Witch Bolt requires an action");
+    const foe=checkWitchBolt(b,r.events);
+    if(!foe||key(to)!==key(foe.position))throw new RangeError("Witch Bolt requires the linked target");
+    b.frame.action=true;
+    // Upcasting and critical hits only improve the initial attack.
+    monsterDamage(b,foe)(r,[{name:witch,type:"lightning",dice:"1d12",magic:true}],{});
+    log(r,"Witch Bolt · automatic damage · "+foe.currentHp+" HP remaining");
+    checkWitchBolt(b,r.events);
+    return;
+  }
+  if(z?.name===lightning){
+    if(b.frame.action||b.slots)throw new RangeError("Calling another bolt requires an action");
+    validateBolt(b,z.center,to);
+    b.frame.action=true;
+    bolt(b,hero,r,z,to);
+    return;
+  }
   if(z?.name===sphere){
     if(!terrain)throw new RangeError("Flaming Sphere movement requires terrain");
     return rollSphere(b,hero,r,z,to,terrain);

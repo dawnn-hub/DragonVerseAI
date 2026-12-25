@@ -10,19 +10,43 @@ import {hexDistance} from "@shared/combatAI";
 import {observer,sees} from "./battleVision";
 import {playerCanReact,reveal} from "./opportunity";
 import {breakHiding} from "./scoutFeatures";
-import {hurtHero} from "./actorTurns";
+import {companionCounter,preferMissileShield} from "./companionReactions";
+import {applyEnemySpell,planEnemySpell} from "./enemySpells";
 
 type Actor=Frame["enemies"][number];
 type Engine=ReturnType<typeof createResolver>;
 const mage=(b:Battle,a:Actor)=>b.monsters.some(m=>m.id===a.id&&m.template==="mage");
 const within=(b:Battle,a:Actor,feet:number)=>hexDistance(a.position,b.position)*5<=feet;
-// Per-actor expenditure is part of the persisted battle. The Mage reserves
-// third-level slots for Counterspell and never spends them on missiles.
+// Per-actor expenditure is part of the persisted battle. Counterspell and
+// Fireball draw from the same three third-level slots.
 const slot=(a:Actor,tier:number)=>"mage:"+a.id+":"+tier;
 const remaining=(b:Battle,a:Actor,tier:number)=>[0,4,3,3,3,1][tier]-(b.effects?.[slot(a,tier)]??0);
 function spend(b:Battle,a:Actor,tier:number){
   const key=slot(a,tier),effects=b.effects??={};
   effects[key]=(effects[key]??0)+1;
+}
+
+// Shield has verbal and somatic components and no sight requirement. The
+// caller supplies the trigger: a blockable hit or a Magic Missile target.
+export function mageShield(b:Battle,hero:Character,a:Actor,r:Engine){
+  if(b.rules.edition!=="2014"||!mage(b,a)||!a.currentHp||b.spentReactions?.includes(a.id))return false;
+  const ids=active(a.conditions);
+  if(cannotAct(ids)||ids.has("silenced")||ids.has("surprised")||ids.has("slow")||
+    ids.has("no_reactions")||ids.has("shield"))return false;
+  const tier=[1,2,3,4,5].find(t=>remaining(b,a,t)>0);
+  if(!tier)return false;
+  spend(b,a,tier);
+  (b.spentReactions??=[]).push(a.id);
+  const interrupted=companionCounter(b,hero,r,a,"Shield",tier);
+  reveal(b,a,hero.id,false);
+  if(interrupted)return false;
+  a.conditions.push({id:"shield",name:"Shield",duration:-1,source:a.id,spellLevel:tier});
+  r.events.push({kind:"reaction",message:"Mage · Shield (level "+tier+") · until the Mage’s next turn"});
+  return true;
+}
+
+export function expireMageShield(a:Actor){
+  a.conditions=a.conditions.filter(c=>c.id!=="shield"||c.source!==a.id);
 }
 
 function interrupt(r:Engine,caster:string,tier:number,target:string,level:number,mod:number,ids:Set<string>){
@@ -53,16 +77,19 @@ export function enemyCounter(b:Battle,hero:Character,name:string,tier:number,r:E
       !within(b,a,60)||!sees(b,a,observer(b)))continue;
     spend(b,a,3);
     (b.spentReactions??=[]).push(a.id);
-    reveal(b,a,hero.id,false);
     if(counterTier&&!b.frame.casts?.bonusSpell&&choices(b,hero,a).tiers.includes(counterTier)){
       hero.spells=consumeBudget(hero,counterTier,"2014");
       b.reacted=true;
       b.frame.casts={slotSpell:true,bonusSpell:false};
+      reveal(b,a,hero.id,false);
       reveal(b,b.frame,hero.id,false);
       breakHiding(b);
       r.events.push({kind:"reaction",message:hero.name+" · Counterspell level "+counterTier+" stops the Mage’s Counterspell"});
       continue;
     }
+    const interrupted=companionCounter(b,hero,r,a,"Counterspell",3);
+    reveal(b,a,hero.id,false);
+    if(interrupted)continue;
     if(interrupt(r,"Mage",3,name,tier,3,ids))return true;
   }
   return false;
@@ -82,32 +109,30 @@ function choices(b:Battle,hero:Character,a:Actor){
   return {tiers,shield};
 }
 
-function missiles(b:Battle,hero:Character,tier:number,r:Engine){
-  if(active(b.frame.conditions).has("shield")){
-    r.events.push({kind:"effect",message:"Shield blocks all Magic Missiles"});
-    return;
-  }
-  const damage=r.roll("Magic Missile · force per dart",4,1,1).total;
-  for(let i=1;i<=tier+2;i++){
-    hurtHero(b,hero,{attacker:"Mage",attack:"Magic Missile · dart "+i,ac:0,total:0,critical:false,
-      shield:null,dodge:false,dice:String(damage),damageType:"force"},false,r);
-  }
+function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counter"]>,r:Engine){
+  const ally=p.target?b.frame.party.find(c=>c.id===p.target):undefined;
+  const blocked=p.spell==="Magic Missile"&&(ally?preferMissileShield(b,ally):active(b.frame.conditions).has("shield"));
+  const stopped=!blocked&&companionCounter(b,hero,r,a,p.spell,p.tier);
+  reveal(b,a,hero.id,false);
+  if(!stopped)applyEnemySpell(b,hero,a,p,r);
 }
 
 export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
-  if(b.effects?.hidden||!mage(b,a)||!a.currentHp||!b.frame.hp||!within(b,a,120)||!sees(b,a,observer(b)))return false;
+  if(!mage(b,a)||!a.currentHp)return false;
   const ids=active(a.conditions);
   if(cannotAct(ids)||ids.has("silenced")||ids.has("charmed"))return false;
-  const tier=(b.round===2?[4,1,2]:[1,2,4]).find(t=>remaining(b,a,t)>0);
-  if(!tier)return false;
-  spend(b,a,tier);
-  const options=choices(b,hero,a);
-  reveal(b,a,hero.id,false);
-  r.events.push({kind:"effect",message:"Mage casts Magic Missile · level "+tier});
-  if((options.tiers.length||options.shield)&&!active(b.frame.conditions).has("shield")){
-    b.counter={caster:a.id,name:"Mage",spell:"Magic Missile",tier,...options};
+  const plan=planEnemySpell(b,a,t=>remaining(b,a,t)>0);
+  if(!plan)return false;
+  spend(b,a,plan.tier);
+  if(plan.spell==="Fireball")(b.effects??={})["mage:"+a.id+":fireball"]=1;
+  const {tiers,shield}=choices(b,hero,a);
+  const missile=plan.spell==="Magic Missile"&&!plan.target;
+  const pending={caster:a.id,name:"Mage",...plan,tiers,shield:missile?shield:undefined};
+  r.events.push({kind:"effect",message:"Mage casts "+plan.spell+(plan.targetName?" at "+plan.targetName:"")+" · level "+plan.tier});
+  if((tiers.length||pending.shield)&&!(missile&&active(b.frame.conditions).has("shield"))){
+    b.counter=pending;
     b.phase="reaction";
-  }else missiles(b,hero,tier,r);
+  }else finishCast(b,hero,a,pending,r);
   return true;
 }
 
@@ -116,7 +141,7 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
   if(!p||!a||b.phase!=="reaction"||!mage(b,a)||b.initiative.combatants[b.initiative.currentIndex]?.id!==a.id)
     throw new RangeError("No spell pending");
   const now=choices(b,hero,a);
-  if(shield?(tier!==null||!p.shield||p.shield!==now.shield):tier!==null&&(!p.tiers.includes(tier)||!now.tiers.includes(tier)))
+  if(shield?(tier!==null||p.target||p.spell!=="Magic Missile"||!p.shield||p.shield!==now.shield):tier!==null&&(!p.tiers.includes(tier)||!now.tiers.includes(tier)))
     throw new RangeError("Spell reaction unavailable");
   delete b.counter;
   b.phase="others";
@@ -126,7 +151,8 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
     reveal(b,b.frame,hero.id,false);
     breakHiding(b);
     if(shield){
-      b.frame.conditions.push({id:"shield",name:"Shield",source:hero.id,duration:1});
+      b.frame.conditions.push({id:"shield",name:"Shield",source:hero.id,duration:1,spellLevel:p.shield});
+      reveal(b,a,hero.id,false);
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · all darts blocked"});
       return;
     }
@@ -137,7 +163,10 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
     const abjurer=levels.wizard>=10&&/^(school of )?abjuration$/i.test(sub??"");
     const mod=getAbilityMod(hero[ability.toLowerCase() as "int"|"wis"|"cha"]??10)+
       (abjurer?prof:levels.bard>=2?Math.floor(prof/2):0);
-    if(interrupt(r,hero.name,tier!,p.spell,p.tier,mod,active(b.frame.conditions)))return;
+    if(interrupt(r,hero.name,tier!,p.spell,p.tier,mod,active(b.frame.conditions))){
+      reveal(b,a,hero.id,false);
+      return;
+    }
   }
-  missiles(b,hero,p.tier,r);
+  finishCast(b,hero,a,p,r);
 }

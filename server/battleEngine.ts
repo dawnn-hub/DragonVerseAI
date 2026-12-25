@@ -1,6 +1,9 @@
+import {dispelTargets} from "./dispel";
+import {pruneEnemyFocus} from "./monsterDamage";
 import {guardTiers} from "./counterspell";
 import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
-import {moveZone,zoneEnter} from "./spellZones";
+import {mageShield} from "./counterspell";
+import {spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
 import {stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
@@ -165,6 +168,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   const controller=encounterBoss(battle,terrain,hero,roller);
   controller?.beforeTurn();
   controller?.phases();
+  battle.dispelTargets=dispelTargets(battle,hero);
   battle.guardTiers=guardTiers(battle,hero);
   battle.readyOptions=readyOptions(hero,battle);
   battle.stepSources=stepSources(hero,battle);
@@ -208,6 +212,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   const f=b.frame;
+  const playerTurn=b.phase==="player",priorLink=b.spellZone,priorAction=f.action,priorSlots=b.slots;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
@@ -290,13 +295,14 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         const r=createResolver(die,{...defaults,...b.rules});
         const result=mistyStep(hero,b,terrain,c,r);
         r.events.push({kind:"effect",message:result});
-        if(b.position!==prior)zoneEnter(b,hero,r,"player",prior);
+        if(b.position!==prior)zoneEnter(b,hero,r,"player",prior,true);
         events.push(...r.events);
       }else if(c.kind==="move"){
         requireRule(!["restrained","grappled","petrified"].some(id=>ids.has(id)),"Movement prevented");
         // Crawling adds 5 ft per hex, including on difficult ground.
         const extra=(ids.has("prone")?5:0)+dragCost(b);
-        const costs=extra?Object.fromEntries(Object.entries(terrain).map(([k,v])=>[k,v+extra])):terrain;
+        const ground=spikeTerrain(b,terrain);
+        const costs=extra?Object.fromEntries(Object.entries(ground).map(([k,v])=>[k,v+extra])):ground;
         const path=route(b.position,c.to,costs,[...f.enemies.filter(e=>stillFighting(b,e)),...allies].map(e=>e.position),speed-b.movement);
         requireRule(path,"Blocked route or insufficient movement");
         b.walk=path.path;
@@ -334,7 +340,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
         declareAttack(b,events);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);
@@ -368,6 +374,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     delete b.ready;
   }
   if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
+  for(const a of f.enemies)pruneEnemyFocus(a,events);
+  checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
+    ((!priorAction&&f.action)||b.slots>priorSlots));
+  b.dispelTargets=dispelTargets(b,hero);
   b.guardTiers=guardTiers(b,hero);
   b.readyOptions=readyOptions(hero,b);
   raw.spells=hero.spells;

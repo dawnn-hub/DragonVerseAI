@@ -11,8 +11,9 @@ import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
-import {enemyCast,resolveCounter} from "./counterspell";
-import {zoneStart,zoneEnd,zoneEnter} from "./spellZones";
+import {mageShield,expireMageShield,enemyCast,resolveCounter} from "./counterspell";
+import {companionDefense,expireCompanionShield} from "./companionReactions";
+import {spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
 import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
@@ -199,7 +200,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
       effect(r,"War Drums prevent moving closer to the Warlord");break;
     }
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
-    const cost=map[key(next)]+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
+    const cost=spikeCost(b,next,map[key(next)])+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
     // Move the captive only after every reaction on this edge has resolved.
     // Its displacement is forced and cannot provoke another attack.
     if(b.grip){
@@ -234,7 +235,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   for(let i=0;i<path.length;i++){
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
-    companionReactions(b,a,path[i],heroActor(b),r,hero.id);
+    companionReactions(b,a,path[i],heroActor(b),r,hero);
     if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     const prior=a.position;
     a.position=path[i];
@@ -320,15 +321,11 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
 }
 
 function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
+  map=spikeTerrain(b,map,a.id);
   const f=b.frame;
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(cannotAct(active(a.conditions))){
     effect(r,m.name+" cannot act");
-    const held=a.conditions.find(c=>c.id==="hold_person");
-    if(held&&r.save(m.name,"wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),held.saveDC??10,a.conditions)){
-      a.conditions=a.conditions.filter(c=>c!==held);
-      expireFocus(b,hero.id);
-    }
     return;
   }
   if(tryEscape(b,hero,a,r)){
@@ -352,7 +349,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }else{
       effect(r,m.name+" · turned, flees");
       (b.effects??={}).fleeing=1;
-      moveEnemy(b,hero,a,heroActor(b),path,r);
+      moveEnemy(b,hero,a,heroActor(b),zonePath(b,a.id,path,map,budget),r);
     }
     return;
   }
@@ -374,7 +371,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
   const steps=closeIn?pursuit(b,map,a,target,speed):inRange&&!blocked(b,a,target)?[]:
     firingPath(b,map,a,target,speed,range);
-  moveEnemy(b,hero,a,target,steps,r);
+  moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r);
 }
 
 function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine){
@@ -447,7 +444,9 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
   if(!hit.hit)return;
   if(!player){
-    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical});
+    const defense=companionDefense(b,hero,r,target,hit);
+    if(defense==="shield")return;
+    const damage=r.damage([{name:weapon.name,dice:weapon.damage,type:weapon.damageType}],target,{critical:hit.critical,uncanny:defense==="dodge"});
     const prior=target.currentHp;
     target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
     target.temporaryHp=damage.temporaryHp;
@@ -469,6 +468,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
 }
 
 function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
+  map=spikeTerrain(b,map,a.id);
   if(cannotAct(active(a.conditions)))return;
   if(a.conditions.some(c=>c.source==="inn-boss:Charm Gaze")){
     effect(r,nameOf(b,a)+" loses their action to Charm Gaze");return;
@@ -516,7 +516,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const monster=MONSTER_REGISTRY[def.template];
     const range=cls==="ranger"?150:cls==="wizard"?120:cls==="cleric"?60:5;
     if(!i&&(distance(a,t)>range||blocked(b,a,t))){
-      for(const next of firingPath(b,map,a,t,speed,range)){
+      for(const next of zonePath(b,a.id,firingPath(b,map,a,t,speed,range),map,active(a.conditions).has("slow")?speed/2:speed)){
         if(fearsApproach(b,a,next))break;
         if(!stepPastMonsters(b,hero,a,next,r))return;
         const prior=a.position;
@@ -546,10 +546,11 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     }else if(cls==="wizard"&&tier&&seen&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
       spend(tier);
       reveal(b,a,hero.id,false);
+      if(active(t.conditions).has("shield")||mageShield(b,hero,t,r))continue;
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
       const vision=attackVision(b,a,t);
-      const attack=r.attack({...vision,parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
+      const attack=r.attack({...vision,castShield:()=>mageShield(b,hero,t,r),parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
         mods:[{name:"Attack",value:weapon.toHit}],inspire:inspiration(b,a,r),attacker:a.conditions,defender:t.conditions,
         advantages:[...consumeHelp(b,a.id,t.id),...(ranged?[]:flank(b,a,t,allies))],disadvantages:ranged&&f.enemies.some(e=>threatens(b,e,a))?["close range"]:[]});
       reveal(b,a,hero.id);
@@ -668,7 +669,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }
       hero.spells=consumeBudget(hero,p.shield,b.rules.edition);
       reveal(b,f,hero.id,false);breakHiding(b);
-      f.conditions.push(tag("shield"));b.reacted=true;
+      f.conditions.push({...tag("shield"),spellLevel:p.shield});b.reacted=true;
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
     }else{
       if(c.choice==="dodge"&&!p.dodge)throw new RangeError("Uncanny Dodge unavailable");
@@ -689,10 +690,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(f.hp&&(b.rules.edition==="2024"||resolveCharacter(hero).feats.has("alert")))endSurprise(f);
     b.spentReactions=b.spentReactions?.filter(id=>id!==actor.id);
     const a=[...f.enemies,...f.party].find(x=>x.id===actor.id);
+    if(a&&actor.type==="companion")expireCompanionShield(a);
     if(a&&actor.type==="enemy"){
+      expireMageShield(a);
       // A cornered undead creature's Dodge expires on its own turn, even
       // when damage broke Turn Undead between initiative entries.
       a.conditions=a.conditions.filter(c=>c.source!=="cornered-undead");
+      const selfSpell=(s:Actor["conditions"][number])=>s.source===a.id&&s.spellLevel!==undefined;
+      a.conditions=[...a.conditions.filter(c=>!selfSpell(c)),...tick(a.conditions.filter(selfSpell))];
       regenerate(b,a,r);
     }
     if(a)zoneStart(b,hero,r,actor.id);
@@ -714,6 +719,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(b.effects?.fleeing)delete b.effects.fleeing;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);
+      const held=a?.conditions.find(c=>c.id==="hold_person");
+      if(a?.currentHp&&held){
+        const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
+        if(r.save(m.name,"wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),held.saveDC??10,a.conditions)){
+          a.conditions=a.conditions.filter(c=>c!==held);
+          expireFocus(b,hero.id);
+        }
+      }
       const stun=a?.conditions.find(c=>c.id==="stunned"&&c.name.toLowerCase()==="power word stun");
       if(a?.currentHp&&stun){
         const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
@@ -755,7 +768,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     f.conditions=tickRound(b,f.conditions);
     zoneStart(b,hero,r,"player");
     if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);
-    for(const e of [...f.enemies,...f.party])e.conditions=tickRound(b,e.conditions);
+    for(const e of [...f.enemies,...f.party]){
+      const own=(s:Actor["conditions"][number])=>s.source===e.id&&s.spellLevel!==undefined;
+      e.conditions=[...tickRound(b,e.conditions.filter(c=>!own(c))),...e.conditions.filter(own)];
+    }
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
     expireFocus(b,hero.id);
     // Hex and the legacy Hunter's Mark can move only on a subsequent turn.
