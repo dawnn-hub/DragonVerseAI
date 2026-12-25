@@ -806,3 +806,41 @@ console.log("Undead Fortitude, troll regeneration and suppression, and single-us
   assert.equal(result.events.find(e=>e.kind==="roll").faces.length,1);
 }
 console.log("Split projectiles, invalid target rollback, light and blindsight passed");
+for(const race of ["human","high elf"]){
+  const {battle,pc,turn,act}=enemyAction("ghoul");
+  pc.race=race;
+  battle.frame.focus={spellName:"bless",spellLevel:1,roundsCast:0};
+  turn(()=>10);
+  assert.ok(battle.pending.ghoulClaws);
+  const dice=[1,1,20,1];
+  act({kind:"react",choice:"pass"},()=>dice.shift());
+  assert.equal(!!battle.clawTurns?.player,race==="human");
+  if(race==="human"){
+    assert.ok(!battle.frame.focus);
+    battle.phase="player";
+    assert.throws(()=>act(walk),/Cannot act/);
+    act({kind:"end"},()=>20);
+    assert.ok(!battle.frame.conditions.some(c=>c.id==="paralyzed"));
+  }
+}
+{
+  const {battle,turn,act}=enemyAction("ghoul");
+  turn(()=>10);
+  act({kind:"react",choice:"shield"},()=>assert.fail("Blocked claws must not roll damage or a save"));
+  assert.equal(battle.frame.hp,21);
+  assert.ok(!battle.clawTurns);
+}
+{
+  const {battle,pc,enemy,act}=enemyAction("bandit_captain");
+  pc.class="fighter";pc.str=18;
+  pc.inventory=[{name:"Longsword",type:"weapon",equipped:true,damage:"1d8 slashing"}];
+  battle.monsters[0].ac=15;
+  const hit=()=>act({kind:"strike",target:enemy.id},s=>s===20?8:1);
+  const parried=hit();
+  assert.ok(parried.events.some(e=>e.kind==="reaction"&&e.message.includes("Parry")));
+  assert.equal(enemy.currentHp,12);
+  assert.ok(battle.spentReactions.includes(enemy.id));
+  hit();
+  assert.ok(enemy.currentHp<12);
+}
+console.log("Ghoul claws, immunity, repeat saves, blocked hits and one-use Parry passed");

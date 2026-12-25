@@ -154,7 +154,8 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
       let critical=false;
       const attack=spell.attackType==="melee"||spell.attackType==="ranged";
       if(attack){
-        const hit=r.attack({...attackVision(b,self,a),actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
+        const vision=attackVision(b,self,a);
+        const hit=r.attack({...vision,parry:spell.attackType==="melee"?vision.parry:undefined,actor:hero.name,weapon:label,target:def.name,ac:def.ac,cover,close:feet(b.position,a.position)<=5,
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
         f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");

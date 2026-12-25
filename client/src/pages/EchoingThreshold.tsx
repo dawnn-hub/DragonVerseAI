@@ -5469,7 +5469,7 @@ export default function EchoingThreshold() {
       if(closedBattle.current===combatState.battle)return;
       closedBattle.current=combatState.battle;
       void endCombatGlobal(phase==="won",combatState.enemies);
-    }else if(phase==="player"&&!combatState.playerCurrentHp){
+    }else if(phase==="player"&&(!combatState.playerCurrentHp||cannotAct(active(combatState.playerConditions)))){
       const timer=setTimeout(()=>void advanceServer({kind:"end"}),rules.showDice?1800:650);
       return ()=>clearTimeout(timer);
     }else if(phase==="opening"||phase==="others"){
@@ -6607,7 +6607,9 @@ export default function EchoingThreshold() {
             <span className="uppercase tracking-wider text-amber-400">Round {combatState.roundNumber}</span>
             <span className="text-amber-50 font-semibold">{isPlayerTurnGlobal?"Your turn":combatState.initiativeState?.combatants[combatState.currentTurnIndex]?.name}</span>
           </div>
-          {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&
+          {active(combatState.playerConditions).has("paralyzed")&&
+            <p className="text-sm text-red-200">Paralyzed · Constitution save at turn end</p>}
+          {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
               <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
               {character.class.toLowerCase()==="rogue"&&character.level>=2&&!combatState.playerBonusUsed&&
@@ -6644,7 +6646,7 @@ export default function EchoingThreshold() {
             {combatState.serverPhase!=="reaction"&&<Button variant="outline" size="sm" className="h-7 text-xs pointer-events-auto"
               disabled={turnBusy} onClick={()=>void playerAction({kind:"release"})}>Release · Free</Button>}
           </div>}
-          {isPlayerTurnGlobal&&selectedEnemy&&combatState.playerCurrentHp>0&&!combatState.playerActionUsed&&
+          {isPlayerTurnGlobal&&selectedEnemy&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&!combatState.playerActionUsed&&
             companionHexDistance(combatState.playerCombatPosition,selectedEnemy.position)===1&&
             <div className="flex flex-wrap items-center justify-center gap-1 border-t border-amber-900 mt-1 pt-1 pointer-events-auto">
               <span className="text-xs text-stone-300">1 attack</span>

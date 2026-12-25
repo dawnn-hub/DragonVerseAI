@@ -29,7 +29,11 @@ export function sees(b:Battle,from:Actor,to:Actor){
 }
 
 export function attackVision(b:Battle,from:Actor,to:Actor){
-  return {attackerSees:sees(b,from,to),defenderSees:sees(b,to,from)};
+  const captain=b.monsters.some(m=>m.id===to.id&&m.template==="bandit_captain");
+  const parry=captain&&!b.spentReactions?.includes(to.id)?()=>{
+    (b.spentReactions??=[]).push(to.id);
+  }:undefined;
+  return {attackerSees:sees(b,from,to),defenderSees:sees(b,to,from),parry};
 }
 
 export function threatens(b:Battle,enemy:Frame["enemies"][number],target:Actor){

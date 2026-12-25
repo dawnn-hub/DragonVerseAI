@@ -48,7 +48,7 @@ export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];
   attacker?:Status[];defender?:Status[];close:boolean;advantages?:string[];disadvantages?:string[];
-  attackerSees?:boolean;defenderSees?:boolean;
+  parry?:()=>void;attackerSees?:boolean;defenderSees?:boolean;
   mageBase?:number;cover?:0|2|5;criticalAt?:number;reaction?:"shield"|"uncanny_dodge";
 };
 export type DamageOptions={onDamage?:(type:string)=>void;critical?:boolean;half?:boolean;uncanny?:boolean;flat?:Modifier[]};
@@ -107,15 +107,20 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const canReact=hit&&!cannotAct(target)&&!target.has("no_reactions")&&!target.has("slow")&&!target.has("surprised");
     const canShield=canReact&&!naturalCrit&&test.total<ac+5&&!target.has("shield");
     const canDodge=canReact&&defenderSees;
-    if(a.reaction==="shield"&&canShield){
+    const parried=!!a.parry&&canReact&&defenderSees&&!naturalCrit&&test.total<ac+2;
+    if(parried){
+      a.parry!();
+      hit=false;
+      events.push({kind:"reaction",message:a.target+" · Parry raises AC to "+(ac+2)});
+    }else if(a.reaction==="shield"&&canShield){
       reaction="shield"; hit=false;
       events.push({kind:"reaction",message:"Shield interrupts the hit · AC "+ac+" → "+(ac+5)});
     } else if(a.reaction==="uncanny_dodge"&&rules.autoDodge&&canDodge) reaction="uncanny_dodge";
     const critical=hit&&(naturalCrit||(a.close&&["paralyzed","unconscious","hold_person"].some(k=>target.has(k))));
-    events.push({kind:"attack",message:title+" · "+test.total+" vs AC "+(ac+(reaction==="shield"?5:0))+
+    events.push({kind:"attack",message:title+" · "+test.total+" vs AC "+(ac+(parried?2:reaction==="shield"?5:0))+
       (a.cover?" (cover +"+a.cover+")":"")+" · "+(critical?"CRITICAL":hit?"HIT":"MISS")});
     return {hit,critical,reaction,mode:test.mode,ac,total:test.total,
-      canShield:canShield&&!reaction,canDodge:canDodge&&!reaction};
+      canShield:canShield&&!reaction&&!parried,canDodge:canDodge&&!reaction&&!parried};
   }
   function save(name:string,key:string,bonus:number,dc:number,list:Status[]=[],cover=0){
     const ids=active(list);

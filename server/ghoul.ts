@@ -1,0 +1,51 @@
+import {calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
+import {innParty} from "@shared/innParty";
+import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
+import type {Battle} from "@shared/rulesEngine/battle";
+import type {createResolver} from "@shared/rulesEngine/resolution";
+import type {Character} from "@shared/schema";
+import {stopFocus} from "./battleSpells";
+
+type Engine=ReturnType<typeof createResolver>;
+const source="Ghoul claws";
+
+function check(b:Battle,hero:Character,id:string,r:Engine){
+  if(id==="player")return r.save(hero.name,"con",calculateSavingThrow(hero,"con"),10,b.frame.conditions);
+  const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===id)!;
+  const t=NPC_CLASS_TEMPLATES[npc.class.toLowerCase()];
+  const stats=getScaledAbilityScores(t.baseStats,t.primaryAbility,npc.level);
+  const bonus=getAbilityMod(stats.con)+(t.savingThrows.includes("con")?getProficiencyBonus(npc.level):0);
+  return r.save(npc.name,"con",bonus,10,b.frame.party.find(p=>p.id===id)!.conditions);
+}
+
+function victim(b:Battle,id:string){
+  return id==="player"?b.frame:b.frame.party.find(p=>p.id===id)!;
+}
+
+export function claws(b:Battle,hero:Character,id:string,r:Engine){
+  const race=hero.race.toLowerCase().replace(/[-_]+/g," ");
+  if(id==="player"&&!race.includes("half")&&/\b(elf|drow|eladrin|shadar kai|undead)\b/.test(race)){
+    r.events.push({kind:"effect",message:hero.name+" is immune to ghoul paralysis"});
+    return;
+  }
+  if(check(b,hero,id,r))return;
+  if(id==="player"){
+    stopFocus(b,hero.id);
+    if(b.rules.edition==="2024")b.frame.raging=false;
+  }
+  const a=victim(b,id);
+  (b.clawTurns??={})[id]=10;
+  if(!a.conditions.some(c=>c.id==="paralyzed"&&c.source===source)){
+    a.conditions.push({id:"paralyzed",source,name:"Paralyzed",duration:-1,saveDC:10,saveType:"con"});
+  }
+  r.events.push({kind:"effect",message:source+" · "+b.initiative.combatants.find(t=>t.id===id)!.name+" paralyzed · repeat save at turn end"});
+}
+
+export function endClaws(b:Battle,hero:Character,id:string,r:Engine){
+  if(!b.clawTurns?.[id])return;
+  const a=victim(b,id);
+  if(--b.clawTurns[id]>0&&!check(b,hero,id,r))return;
+  delete b.clawTurns[id];
+  a.conditions=a.conditions.filter(c=>c.source!==source||c.id!=="paralyzed");
+  r.events.push({kind:"effect",message:source+" · paralysis ends"});
+}

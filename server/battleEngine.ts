@@ -1,3 +1,4 @@
+import {endClaws} from "./ghoul";
 import {getRacialTraits} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
@@ -136,6 +137,9 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
     const foes=f.enemies.filter(e=>e.currentHp>0);
     const allies=f.party.filter(e=>e.currentHp>0);
     if(c.kind==="end"){
+      const r=createResolver(die,{...defaults,...b.rules});
+      endClaws(b,hero,"player",r);
+      events.push(...r.events);
       const order=b.initiative;
       order.combatants[order.currentIndex].hasActed=true;
       order.currentIndex=(order.currentIndex+1)%order.combatants.length;

@@ -1,3 +1,4 @@
+import {claws,endClaws} from "./ghoul";
 import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
@@ -113,6 +114,7 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
     (b.spentReactions??=[]).push(enemy.id);
     effect(r,nameOf(b,enemy)+" · Opportunity attack");
     monsterAttack(b,hero,enemy,mover,weapon,r,true);
+    if(cannotAct(active(mover.id==="player"?b.frame.conditions:mover.conditions)))return false;
     if(!crawling&&active(mover.id==="player"?b.frame.conditions:mover.conditions).has("prone"))return false;
     if(b.pending||!(mover.id==="player"?b.frame.hp:mover.currentHp))return false;
   }
@@ -121,7 +123,7 @@ function stepPastMonsters(b:Battle,hero:Character,mover:Actor,next:Actor["positi
 
 export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
-  while(b.walk?.length&&b.frame.hp){
+  while(b.walk?.length&&b.frame.hp&&!cannotAct(active(b.frame.conditions))){
     const next=b.walk[0];
     if(!stepPastMonsters(b,hero,heroActor(b),next,r))break;
     const cost=map[key(next)]+(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
@@ -193,6 +195,7 @@ function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine){
     for(const enemy of [...f.enemies,...f.party]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
   }
+  if(p.ghoulClaws)claws(b,hero,"player",r);
   if(f.hp&&p.proneDC)knockdown(b,hero,heroActor(b),p.proneDC,r);
   if(!f.hp){
     f.raging=false;
@@ -237,6 +240,7 @@ function finishEnemyAttack(b:Battle,hero:Character,a:Actor,target:Actor,r:Engine
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   if(target.id==="player"&&grabProneHero(b,hero,a,r))return;
   const weapons=m.attacks.filter(w=>w.damage!=="0");
+  if(m.id==="ghoul"&&!active(target.conditions).has("paralyzed"))weapons.reverse();
   const weapon=weapons.find(w=>distance(a,target)<=(w.reach??w.range.normal))??
     weapons.find(w=>w.range.long&&distance(a,target)<=w.range.long);
   if(!weapon){effect(r,m.name+" cannot reach "+nameOf(b,target));return;}
@@ -284,6 +288,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   const advantages=ranged?[]:flank(b,a,target,f.enemies);
   if(m.specialAbilities?.some(t=>t.name==="Pack Tactics")&&f.enemies.some(x=>
     x.id!==a.id&&x.currentHp&&distance(x,target)<=5&&!cannotAct(active(x.conditions))))advantages.push("Pack Tactics");
+  const ghoulClaws=m.id==="ghoul"&&weapon.name==="Claws";
   const proneDC=weapon.name==="Bite"?(m.id==="wolf"?11:m.id==="dire_wolf"?13:undefined):undefined;
   const disadvantages:string[]=[];
   if(b.rules.edition==="2024"&&b.grip?.target===a.id&&!player)disadvantages.push("grappled");
@@ -302,6 +307,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
     const prior=target.currentHp;
     target.currentHp=Math.max(0,target.currentHp-damage.hpLoss);
     target.temporaryHp=damage.temporaryHp;
+    if(ghoulClaws)claws(b,hero,target.id,r);
     if(target.currentHp&&proneDC)knockdown(b,hero,target,proneDC,r);
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
     return;
@@ -309,7 +315,7 @@ function monsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapon:Monst
   const canDodge=!b.reacted&&hit.canDodge&&hero.class.toLowerCase()==="rogue"&&hero.level>=5;
   const shield=(!b.walk||nextCast(b.rules.edition,f.casts,false,1))&&!b.reacted&&hit.canShield&&!f.raging&&!active(f.conditions).has("silenced")?spellBudget(hero).shieldTier:null;
   const pending:PendingHit={attacker:m.name,attack:weapon.name,ac:hit.ac,total:hit.total,critical:hit.critical,
-    dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC};
+    dice:weapon.damage,damageType:weapon.damageType,shield,dodge:canDodge,proneDC,ghoulClaws};
   if(canDodge&&b.rules.autoDodge){
     b.reacted=true;hurtHero(b,hero,pending,true,r);
   }else if(canDodge||shield){
@@ -386,7 +392,8 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       spend(tier);
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
-      const attack=r.attack({...attackVision(b,a,t),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
+      const vision=attackVision(b,a,t);
+      const attack=r.attack({...vision,parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
         mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
         advantages:[...consumeHelp(b,a.id,t.id),...(ranged?[]:flank(b,a,t,allies))],disadvantages:ranged&&f.enemies.some(e=>threatens(b,e,a))?["close range"]:[]});
       if(!attack.hit)continue;
@@ -457,6 +464,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     if(b.pending||b.opportunity)return r.events;
   }
+  if(actor.type==="companion")endClaws(b,hero,actor.id,r);
   actor.hasActed=true;
   if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;

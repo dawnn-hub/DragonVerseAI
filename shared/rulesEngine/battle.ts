@@ -56,7 +56,7 @@ export type Command=z.infer<typeof command>;
 export const envelope=z.object({commandId:z.string().uuid(),revision:z.number().int().nonnegative(),command}).strict();
 export type PendingHit={
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
-  dice:string;damageType:string;proneDC?:number;
+  dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };
 export type Battle={
   sight?:import("./cover").SightMap;
@@ -70,6 +70,7 @@ export type Battle={
   opportunity?:{readied?:boolean;mover:string;target:string;path:Hex[];weapon:string;name:string};
   resources?:Setup["resources"];
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
+  clawTurns?:Record<string,number>;
   regeneration?:Record<string,"pending"|"blocked">;
   sequence?:{actor:string;target:string;weapons:string[]};
   help?:{target:string;ally:string};

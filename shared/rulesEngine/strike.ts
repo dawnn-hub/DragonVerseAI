@@ -47,7 +47,7 @@ export function attacksPerAction(character:Pick<Character,"class"|"level">){
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions)=>{hp:number;temporaryHp:number},
-  vision?:{attackerSees:boolean;defenderSees:boolean}):StrikeResult {
+  vision?:{attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
     const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:resolveWeapon(character);
@@ -86,7 +86,7 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const mods=weaponModifiers(character,weaponItem,isRanged);
     const champion=character.class.toLowerCase()==="fighter" && character.subclass?.toLowerCase()==="champion";
     const hit=rulesRoll.attack({
-      ...vision,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
+      ...vision,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover,mods:mods.attack,
       attacker:input.playerConditions,defender:enemy.conditions,close:distance<=5,
       advantages:rules.flanking&&hasFlanking&&!thrown?["flanking"]:[],
       disadvantages:[...grapplePenalty(input.edition,input.playerConditions,enemy.id),...(disadvantage?[distance>normal?"long range":"hostile within 5 ft"]:[])],
