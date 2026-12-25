@@ -567,7 +567,8 @@ function shockHit(holder:Pick<Actor,"conditions">,source:string,label:string,r:E
   effect(r,"Shocking Grasp · "+label+" cannot react until its next turn");
 }
 
-export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false,missile?:"deflect"|"return"){
+export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false,
+  missile?:{choice:"deflect"|"return";target?:string}){
   // Shield, Defensive Duelist and redirected duplicates never reach this
   // point. Uncanny Dodge reduces damage but the Touch still connects.
   if(p.attack==="Touch"&&p.attackerId&&b.monsters.some(m=>m.id===p.attackerId&&m.template==="fire_elemental"))
@@ -575,7 +576,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
   // Snapshot before absorption. The melee hit that removes the last
   // temporary HP still triggers the spell, even for a critical hit.
   const ward=agathys(b,hero);
-  const block=missile&&deflectMissile(b,hero,p,r,missile==="return");
+  const block=missile&&deflectMissile(b,hero,p,r,missile.choice==="return",missile.target);
   const f=b.frame;
   if(b.rules.edition==="2014"&&p.melee&&p.attack==="Shocking Grasp"&&p.attackerId)
     shockHit(f,p.attackerId,hero.name,r);
@@ -1386,12 +1387,13 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(!p||b.phase!=="reaction"||b.reacted)throw new RangeError("No reaction pending");
     if(c.choice!=="pass"&&!playerCanReact(b))throw new RangeError("Cannot react while incapacitated or unconscious");
     if(c.choice!=="rebuke"&&(c.tier!==undefined||c.innate!==undefined))throw new RangeError("Unexpected reaction tier");
+    if(c.choice!=="return"&&c.target!==undefined)throw new RangeError("Unexpected reaction target");
     delete b.pending;
     if(p.rebuke){
       if(c.choice==="rebuke")rebuke(b,hero,p,c.tier,r,c.innate);
       else if(c.choice!=="pass")throw new RangeError("Damage already resolved");
     }else if(c.choice==="rebuke")throw new RangeError("No Hellish Rebuke pending");
-    else if(c.choice==="deflect"||c.choice==="return")hurtHero(b,hero,p,false,r,false,c.choice);
+    else if(c.choice==="deflect"||c.choice==="return")hurtHero(b,hero,p,false,r,false,{choice:c.choice,target:c.target});
     else if(c.choice==="duelist"){
       if(!p.duelist||duelistBonus(b,hero,p)!==p.duelist)throw new RangeError("Defensive Duelist unavailable");
       b.reacted=true;

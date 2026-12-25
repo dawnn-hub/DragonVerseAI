@@ -49,7 +49,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("opportunity"),choice:z.enum(["strike","pass","cast"]),spell:id.optional(),tier:z.number().int().min(0).max(9).optional()}).strict(),
   z.object({kind:z.literal("disengage"),bonus:z.boolean()}).strict(),
   z.object({kind:z.literal("summonOrder"),order:z.enum(["auto","focus","defend"]),target:id.optional()}).strict(),
-  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional()}).strict(),
+  z.object({kind:z.literal("react"),innate:z.boolean().optional(),choice:z.enum(["shield","dodge","pass","rebuke","duelist","deflect","return"]),tier:z.number().int().min(1).max(9).optional(),target:id.optional()}).strict(),
   z.object({kind:z.literal("counter"),tier:z.number().int().min(3).max(9).nullable(),shield:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("readySpell"),trigger:z.enum(["afterAttack","allyEntry","allyHit"]).optional(),spell:id,tier:z.number().int().min(0).max(9),range:z.number().int().min(5).max(600).multipleOf(5)}).strict(),
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
@@ -88,6 +88,7 @@ export type PendingHit={
   melee?:boolean;
   parts?:import("./resolution").Part[];
   attackerId?:string;duelist?:number;deflect?:boolean;returnMissile?:boolean;rebuke?:number[];innateRebuke?:boolean;
+  returnTargets?:{id:string;name:string;feet:number;position:Hex}[];
   attacker:string;attack:string;ac:number;total:number;critical:boolean;shield:number|null;dodge:boolean;
   dice:string;damageType:string;proneDC?:number;ghoulClaws?:boolean;
 };

@@ -4,6 +4,12 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, after 1964cad
+
+- [2014 Deflect Missiles](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes#DeflectMissiles) can return a caught projectile to a visible alternate enemy within its 20/60-foot range, even when the shooter is beyond 60 feet. The saved reaction lists eligible targets and rechecks range, cover and current targeting restrictions on release. The Inn asks for the target before rolling damage reduction. The one-ki cost applies only on a successful catch and legal return. Long-range disadvantage still applies. Older pending prompts can still return to the shooter.
+- All 807 combat tests passed with zero skips. TypeScript and the production build passed. PostgreSQL verified target selection after reload, rejection of an invalid shooter return and exactly one ki debit across concurrent retries. Chromium resumed the actual generated encounter, returned the missile at the alternate Scout and verified the persisted cost on reload.
+- **Combat remains incomplete.** The alternate target picker covers visible enemies. Friendly targets, positioning guesses against unseen creatures, additional projectiles and retaining caught ammunition remain open. Other blocking gaps include independent mounts, broader reaction and Ready timing, additional spells and summons, rest interruptions and full Inn campaign verification. The forest pass is still gated.
+
 ### Inn combat, December 25, after 672195a
 
 - [2014 surprise](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#Surprise) compares each ambusher's original Stealth roll against the actual hero, recruit and returning spirit positions after conditions load. Sight accounts for cover, dim light, sunlight sensitivity and applicable equipment. Ordinary hearing uses an Inn radius of 10 feet and requires an unobstructed sound path. Nearby keen senses use the creature's profile. The check consumes no additional dice. A creature notices a threat independently of the rest of the party.

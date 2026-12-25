@@ -5,7 +5,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {active,cannotAct,type createResolver,type Part} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
-import {heroAttackVision,observer,threatens} from "./battleVision";
+import {heroAttackVision,observer,sees,threatens} from "./battleVision";
 import {mageShield} from "./counterspell";
 import {playerCanReact,reveal} from "./opportunity";
 import {monsterDamage} from "./monsterDamage";
@@ -17,27 +17,46 @@ type Engine=ReturnType<typeof createResolver>;
 // spell or a boss's psychic blast never qualifies just because it has range.
 const missiles:Record<string,number>={"Shortbow":6,"Longbow":8,"Light Crossbow":8,"Javelin":6,"Dagger":4};
 
-export function missileOptions(b:Battle,hero:Character,p:PendingHit){
+function returnTarget(b:Battle,id:string|undefined,shooter:string|undefined){
+  const actor=b.frame.enemies.find(e=>e.id===id&&e.currentHp>0);
+  const monster=b.monsters.find(e=>e.id===id);
+  if(!actor||!monster||charmedBy(b,b.frame,actor.id))return;
+  const feet=hexDistance(b.position,actor.position)*5;
+  const cover=coverBetween(b,b.position,actor.position);
+  // The attacker is already known from the hit. Do not expose hidden
+  // or unseen alternate targets by adding them to the player menu.
+  if(feet>60||cover==="total"||id!==shooter&&!sees(b,observer(b),actor))return;
+  return {actor,monster,feet,cover};
+}
+
+export function missileOptions(b:Battle,hero:Character,p:PendingHit):Pick<PendingHit,"deflect"|"returnMissile"|"returnTargets">{
   const sheet=resolveCharacter(hero);
   const monk=sheet.levels.monk;
   if(b.rules.edition!=="2014"||!(monk>=3)||b.wild||!playerCanReact(b)||!Object.hasOwn(missiles,p.attack))return {};
-  const shooter=b.frame.enemies.find(e=>e.id===p.attackerId);
   const def=b.monsters.find(e=>e.id===p.attackerId);
   const hands=Number(!!b.grip)+sheet.hero.inventory.filter(i=>
     /main.?hand|off.?hand/i.test(i.equippedSlot??i.slot??"")||i.category==="weapon"||i.category==="shield"||
     i.type==="weapon"||i.type==="shield"||!!i.damage||/\bshield\b/i.test(i.name)).length;
   // An ogre's oversized javelin cannot be caught in one hand.
-  const canReturn=hands<2&&monk>(b.resources?.ki??0)&&shooter?.currentHp&&def&&!charmedBy(b,b.frame,shooter.id)&&
-    !(def.template==="ogre"&&p.attack==="Javelin")&&hexDistance(b.position,shooter.position)<=12&&
-    coverBetween(b,b.position,shooter.position)!=="total";
-  return {deflect:true,returnMissile:!!canReturn};
+  const canCatch=hands<2&&monk>(b.resources?.ki??0)&&def&&!(def.template==="ogre"&&p.attack==="Javelin");
+  const returnTargets=canCatch?b.frame.enemies.flatMap(enemy=>{
+    const option=returnTarget(b,enemy.id,p.attackerId);
+    return option?[{id:enemy.id,name:option.monster.name,feet:option.feet,position:{...enemy.position}}]:[];
+  }):[];
+  const alternate=returnTargets.some(candidate=>candidate.id!==p.attackerId);
+  return {deflect:true,returnMissile:returnTargets.length>0,...(alternate?{returnTargets}:{})};
 }
 
 // Roll only after the attack's own damage dice, before resistance or temp HP.
 // A return is authorized in advance, but never spends ki on a partial block.
-export function deflectMissile(b:Battle,hero:Character,p:PendingHit,r:Engine,returning:boolean){
+export function deflectMissile(b:Battle,hero:Character,p:PendingHit,r:Engine,returning:boolean,target?:string){
   const options=missileOptions(b,hero,p);
-  if(!p.deflect||!options.deflect||returning&&(!p.returnMissile||!options.returnMissile))
+  const recipient=target??p.attackerId;
+  // Old receipts have only the return-to-shooter flag. New commands may
+  // use an explicitly offered target, still checked against the live state.
+  const offered=p.returnTargets?.some(candidate=>candidate.id===recipient)??(recipient===p.attackerId);
+  if(!p.deflect||!options.deflect||returning&&(!p.returnMissile||!offered||
+    !options.returnMissile||!returnTarget(b,recipient,p.attackerId)))
     throw new RangeError("Deflect Missiles choice unavailable");
   const sheet=resolveCharacter(hero),monk=sheet.levels.monk;
   const dex=getAbilityMod(sheet.hero.dex);
@@ -53,14 +72,12 @@ export function deflectMissile(b:Battle,hero:Character,p:PendingHit,r:Engine,ret
     },
     finish(){
       if(!caught||!returning)return;
-      const t=b.frame.enemies.find(e=>e.id===p.attackerId)!;
-      const def=b.monsters.find(e=>e.id===p.attackerId)!;
-      const pc=observer(b),distance=hexDistance(b.position,t.position)*5;
-      const cover=coverBetween(b,b.position,t.position);
-      if(cover==="total")return;
+      const selected=returnTarget(b,recipient,p.attackerId);
+      if(!selected)return;
+      const {actor:t,monster:def,feet:distance,cover}=selected,pc=observer(b);
       const res=b.resources??={wind:false,lay:0,rages:0};
       res.ki=(res.ki??0)+1;
-      r.events.push({kind:"reaction",message:"Caught and returned "+p.attack+" missile · 1 ki"});
+      r.events.push({kind:"reaction",message:"Caught and returned "+p.attack+" missile → "+def.name+" · 1 ki"});
       // Sage Advice (2014), Deflect Missiles. Use the better legal die,
       // with the monk's own modifier instead of the shooter's bonuses.
       const art=martialArtsDie(hero,null),sides=Math.max(art,missiles[p.attack]);

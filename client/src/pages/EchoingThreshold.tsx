@@ -1592,7 +1592,17 @@ export default function EchoingThreshold() {
         {combatState?.pendingHit?.deflect&&<Button onClick={()=>void advanceServer({kind:"react",choice:"deflect"})}>
           Deflect Missiles · Reduce damage
         </Button>}
-        {combatState?.pendingHit?.returnMissile&&<Button onClick={()=>void advanceServer({kind:"react",choice:"return"})}>
+        {!!combatState?.pendingHit?.returnTargets?.length&&<label className="grid gap-1 text-sm">
+          Deflect and return · 1 ki only if caught
+          <select aria-label="Deflect and return target" value="" className="rounded border border-amber-700 bg-stone-900 p-2"
+            onChange={e=>{if(e.target.value)void advanceServer({kind:"react",choice:"return",target:e.target.value})}}>
+            <option value="">Choose an enemy</option>
+            {combatState.pendingHit.returnTargets.map(target=><option key={target.id} value={target.id}>
+              {target.name} · {target.feet} ft · Hex {target.position.q}, {target.position.r}{target.id===combatState.pendingHit?.attackerId?" · attacker":""}
+            </option>)}
+          </select>
+        </label>}
+        {combatState?.pendingHit?.returnMissile&&!combatState.pendingHit.returnTargets?.length&&<Button onClick={()=>void advanceServer({kind:"react",choice:"return"})}>
           Deflect and return to attacker · 1 ki only if caught
         </Button>}
         {combatState?.pendingHit?.innateRebuke&&<Button onClick={()=>void advanceServer({kind:"react",choice:"rebuke",tier:2,innate:true})}>
