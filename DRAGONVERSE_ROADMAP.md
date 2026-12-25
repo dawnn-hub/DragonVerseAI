@@ -4,6 +4,15 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 203d7d27
+
+- [2014 Fire Elemental](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-f#FireElemental) Touch ignites its actual victim after hit defenses. Multiple hits produce one ongoing 1d10 fire roll at each victim's turn start. A ridden or parked mount uses the rider's initiative. Dropping a summon removes its fire. Redirection, damage resistance, temporary HP, concentration, Death Ward and fallen actors use the normal damage pipeline.
+- Combat features offers Douse flames for self, a recruit, spirit or mount. Another creature must be within 5 feet and physically reachable, an Inn ruling. A companion can use its action before attacking or trying to stabilize a burning ally. Slow still limits its action economy.
+- The Inn keeps initiative and delays XP, quest progress and loot if the last foe falls while the party is on fire. Withdrawing cannot erase the hazard. If the client has already navigated to the Inn, resume the unfinished fight to douse it. Outside of active fires the normal withdrawal path remains available.
+- [Vision and light](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/adventuring#VisionandLight) checks now distinguish zero darkvision from sharing an unlit space. Existing moving elemental light has added tests for death, darkness, occlusion, hiding and reload.
+- TypeScript and all 639 combat tests passed with zero skips. Disposable PostgreSQL innFireReplay restored the battle after a deterministic Touch and final blow. It rejected spent actions and withdrawal, replayed concurrent turn and Douse commands, and verified one damage roll, XP award and objective increment. Chromium at 400 × 700 verified the isolated Inn dropdown through BattleLink and the live test API. battle, innAmbushReplay and innSummonReplay passed too.
+- **Combat remains incomplete.** Still open are entering occupied spaces and igniting on entry, water susceptibility, other contact and passive damage reactions, Life Drain, field resurrection, expanded class and monster actions, alternate movement, interrupted rest, independent mounts, server expedition authority and end-to-end campaign play. The art gate stays closed.
+
 ### Inn combat, December 25, from 9d13d29e
 
 - [Bugbear](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-b#Bugbear) Surprise Attack checks each first-round hit against the actual surprised creature. Finishing the victim's turn restores reactions, while the opening record survives until round two. A melee javelin gets Brute. The morningstar already includes it. Older saves that already cleared surprise lack the history to reconstruct this.

@@ -226,7 +226,7 @@ export function illumination(map:SightMap|undefined,to:Hex):"bright"|"dim"|"dark
 
 // Darkness is evaluated at the target. A combatant in shadow can see
 // someone in torchlight even when the reverse is not true.
-export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:number){
+export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:number,edition?:Battle["rules"]["edition"]){
   // Only the player preview omits the range. Monster checks must never
   // inherit a character's equipment or racial senses.
   if(range===undefined&&map?.playerBlindsight&&hexDistance(from,to)*5<=map.playerBlindsight)return true;
@@ -235,7 +235,11 @@ export function litOrInRange(map:SightMap|undefined,from:Hex,to:Hex,range?:numbe
     map?.playerTrueRange&&hexDistance(from,to)*5<=map.playerTrueRange);
   if(map?.obscurity&&(!pierce||map.obscurity.name!=="darkness")&&obscures(map,map.obscurity,from,to))return false;
   if(pierce)return true;
-  return !map?.dark||hexDistance(from,to)*5<=(range??map.dark.playerRange)||illumination(map,to)!=="dark";
+  if(!map?.dark)return true;
+  // Zero means no darkvision. Sharing a hex with a mount or another
+  // creature does not give sight in darkness. Keep legacy previews intact.
+  const feet=range??map.dark.playerRange;
+  return (edition!=="2014"||feet>0)&&hexDistance(from,to)*5<=feet||illumination(map,to)!=="dark";
 }
 
 // The 2014 Inn preview uses the same current conditions and gear ranges
@@ -247,7 +251,7 @@ export function playerSeesTarget(map:SightMap|undefined,from:Hex,to:Hex,actor:Ma
   if(own.has("unconscious")||other.has("hidden")||traceCover(map,from,to)==="total")return false;
   if(map?.playerBlindsight&&distance<=map.playerBlindsight)return true;
   const range=Math.max(map?.playerTrueRange??0,map?.playerSeeInvisible??0);
-  return visible(own,other,range>0&&distance<=range)&&litOrInRange(map,from,to);
+  return visible(own,other,range>0&&distance<=range)&&litOrInRange(map,from,to,undefined,"2014");
 }
 
 // Derive dynamic light for both the Inn sight preview and server decisions.

@@ -174,3 +174,108 @@ const inFlames=({b,pc},cmd=swing,d20=15)=>advanceBattle(b,{"0,0":5,"1,0":5,"2,0"
   assert.equal(reaction.b.frame.hp,43);
 }
 console.log("Fire Form melee contact, killing blows, resumed smites, spells, attack reach and reactions passed");
+
+import {heroActor,monsterAttack} from "../server/actorTurns.ts";
+import {burnStart,ignite,pruneBurning} from "../server/fireForm.ts";
+import {mountActor,mountId} from "../server/mounted.ts";
+import {innParty} from "../shared/innParty.ts";
+
+const touch=MONSTER_REGISTRY.fire_elemental.attacks[0];
+const burns=events=>events.filter(e=>e.kind==="roll"&&e.name==="Burning");
+for(const choice of ["shield","dodge","pass"]){
+  const scene=flameScene();
+  scene.pc.class="rogue";
+  scene.pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
+  scene.actor.conditions=[{id:"slow",source:"ada",duration:3,name:"Slow"}];
+  inFlames(scene,{kind:"end"});
+  inFlames(scene,{kind:"advance"},6);
+  assert.ok(scene.b.pending?.dodge&&scene.b.pending.shield);
+  assert.equal(scene.b.burning,undefined);
+  const copy=JSON.parse(JSON.stringify(scene));
+  const result=inFlames(scene,{kind:"react",choice});
+  assert.deepEqual(inFlames(copy,{kind:"react",choice}),result);
+  assert.equal(scene.b.frame.hp,choice==="shield"?50:choice==="dodge"?40:36);
+  assert.equal(burns(result).length,choice==="shield"?0:1);
+  assert.deepEqual(scene.b.burning,choice==="shield"?undefined:["player"]);
+}
+{
+  const scene=flameScene();
+  inFlames(scene,{kind:"end"});
+  const events=inFlames(scene,{kind:"advance"});
+  assert.equal(scene.b.frame.hp,29);
+  assert.equal(burns(events).length,1);
+  assert.equal(events.filter(e=>e.message?.includes("ignites")).length,1);
+  assert.deepEqual(scene.b.burning,["player"]);
+  inFlames(scene,{kind:"end"});
+  assert.equal(burns(inFlames(scene,{kind:"advance"},1)).length,1);
+  assert.equal(scene.b.frame.hp,22);
+}
+for(const edition of ["2014","2024"]){
+  const {b,pc,actor}=flameScene("Longsword",1,edition);
+  const r=createResolver(n=>n===20?14:2,b.rules);
+  monsterAttack(b,pc,actor,heroActor(b),touch,r,true);
+  assert.equal(b.frame.hp,43);
+  assert.deepEqual(b.burning,edition==="2014"?["player"]:undefined);
+  b.frame.temp=4;
+  b.frame.focus={spellName:"Bless",spellLevel:1,roundsCast:0};
+  burnStart(b,pc,"player",createResolver(n=>n===10?7:1,b.rules));
+  assert.equal(b.frame.hp,edition==="2014"?40:43);
+  assert.equal(!!b.frame.focus,edition==="2024");
+}
+for(const redirect of [false,true]){
+  const scene=flameScene();
+  const {b,pc,actor}=scene;
+  if(redirect)pc.classFeatures={feats:["Mounted Combatant"]};
+  b.mount={id:"horse",name:"Riding Horse",hp:13,maxHp:13,speed:60,large:true,
+    position:{...b.position},riding:true,personal:0,movement:0};
+  monsterAttack(b,pc,actor,mountActor(b),touch,createResolver(n=>n===20?14:1,b.rules));
+  assert.deepEqual(b.burning,[redirect?"player":mountId]);
+  actor.conditions=[{id:"stunned",duration:2,name:"Stunned",source:"ada"}];
+  inFlames(scene,{kind:"end"});
+  const events=inFlames(scene,{kind:"advance"});
+  assert.equal(burns(events).length,1);
+  assert.equal(b.frame.hp,redirect?38:50);
+  assert.equal(b.mount.hp,redirect?13:1);
+  if(!redirect){
+    assert.equal(b.resources.features["mount:damage:horse"],12);
+    burnStart(b,pc,mountId,createResolver(()=>1,b.rules));
+    pruneBurning(b);
+    assert.equal(b.burning,undefined);
+    assert.equal(b.resources.features["mount:fallen:horse"],1);
+  }
+}
+for(const spirit of [false,true]){
+  const scene=flameScene();
+  const {b,pc,actor}=scene;
+  const npc=innParty(5).find(n=>n.class==="Fighter");
+  const id=spirit?"summon-1-0":"companion-"+npc.id;
+  const ally={id,currentHp:10,temporaryHp:1,position:{q:2,r:0},conditions:[]};
+  b.frame.party.push(ally);
+  b.initiative.combatants.splice(1,0,{id,name:"Ally",type:"companion",isActive:true,maxHp:30});
+  if(spirit){
+    b.summons={ids:[id],rounds:10,beast:"dire_wolf",order:"defend"};
+    b.frame.focus={spellName:"Conjure Animals",spellLevel:3,roundsCast:0};
+  }else b.partyResources[id]={wind:false,used:{}};
+  monsterAttack(b,pc,actor,ally,touch,createResolver(n=>n===20?14:1,b.rules));
+  assert.deepEqual(b.burning,[id]);
+  assert.equal(ally.currentHp,6);
+  assert.equal(burns(inFlames(scene,{kind:"end"})).length,0);
+  assert.equal(burns(inFlames(scene,{kind:"advance"})).length,1);
+  assert.equal(ally.currentHp,0);
+  pruneBurning(b);
+  if(spirit){
+    assert.equal(b.burning,undefined);
+    assert.equal(b.summons,undefined);
+    assert.equal(b.deathSaves?.[id],undefined);
+  }else{
+    assert.equal(b.deathSaves[id].successes,1);
+    const r=createResolver(()=>1,b.rules);
+    ignite(b,id,r);
+    burnStart(b,pc,id,r);
+    assert.equal(b.deathSaves[id].failures,1);
+    b.deathSaves[id].dead=true;
+    pruneBurning(b);
+    assert.equal(b.burning,undefined);
+  }
+}
+console.log("Touch ignition, interrupted/replayed defenses, persistent burning, mounts, allies and summons passed");

@@ -1,3 +1,4 @@
+import {douseAction,douseOptions} from "./douse";
 import {spiritualOptions,runSpiritual} from "./spiritualWeapon";
 import {revivalOptions} from "./innRevivify";
 import {guardianMenu} from "./guardianCast";
@@ -23,6 +24,7 @@ const providers=[
 export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,number>):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
+  choices.unshift(...douseOptions(b));
   choices.push(...revivalOptions(hero,b),...wardOptions(hero,b),...spiritualOptions(hero,b,terrain),...restorationOptions(hero,b),...secondaryOptions(hero,b));
   if(dualDefense(hero,b))choices.push({id:"dual-info",label:"Dual Wielder",cost:"Free",reason:"+1 AC while both weapons are held"});
   const strike=divineStrikeOption(hero,b);
@@ -58,6 +60,10 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(id.startsWith("douse:")&&option&&!option.reason){
+    douseAction(b,id,r);
+    return;
+  }
   if(id.startsWith("spiritual:")&&option&&!option.reason){
     runSpiritual(hero,b,id,r,terrain);
     return;

@@ -91,6 +91,8 @@ export type FeatureOption={id:string;label:string;cost:"Action"|"Bonus"|"Free";r
   preserveLife?:{pool:number;recipients:{id:string;name:string;hp:number;cap:number}[]}};
 export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;guard?:boolean;id:string;name:string;speed:number;hp:number;maxHp:number;large:boolean};
 export type Battle={
+  // Fire Elemental ignition belongs to each victim, not to the attacker.
+  burning?:string[];
   guardians?:{id:string;cells:Hex[];tier:number;dc:number;rounds:number;elapsedMs?:number;dealt:number;turn?:string;entered?:string[]}[];
   spiritualWeapon?:{position:Hex;tier:number;source:string;rounds:number;elapsedMs?:number};
   delayedCast?:{command:Extract<Command,{kind:"cast"}>;round:number;source:string;metamagic?:number;grant?:"warlock"};

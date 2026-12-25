@@ -511,6 +511,6 @@ test("an interrupted Fire Elemental attack only rolls its remaining Touch on res
   const saved=JSON.parse(JSON.stringify(b));
   const next=act(saved,{kind:"react",choice:"dodge"},12,pc);
   assert.equal(attacksIn(next).length,1);
-  assert.equal(saved.frame.hp,128);
+  assert.equal(saved.frame.hp,118); // 7 + 15 Touch damage, one 10-point burn at turn start
   assert.ok(!saved.pending&&!saved.sequence);
 });

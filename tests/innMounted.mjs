@@ -1228,3 +1228,118 @@ test("Fire Form interrupts companion Extra Attack on a fall and applies temporar
     assert.ok(!ally.conditions.some(c=>c.id==="death_ward"));
   }
 });
+
+import {innMenu} from "../server/innFeatures.ts";
+const douse=id=>({kind:"feature",id:"douse:"+id});
+const flames=(pc,b)=>innMenu(pc,b,terrain).filter(o=>o.id.startsWith("douse:"));
+test("Douse in Combat features spends just an action, extinguishes one target and replays after reload",()=>{
+  for(const target of ["player",mountId]){
+    const {pc,b,run}=setup();
+    run(mount);
+    b.burning=["player",mountId];
+    run(order("dodge"));
+    const options=b.features.filter(o=>o.id.startsWith("douse:"));
+    assert.deepEqual(options.map(o=>o.label),["Douse flames · Self","Douse flames · Riding Horse"]);
+    assert.ok(options.every(o=>o.cost==="Action"&&!o.reason));
+    const loaded=JSON.parse(JSON.stringify(b));
+    const {events}=run(douse(target));
+    assert.deepEqual(advanceBattle(loaded,terrain,pc,douse(target),()=>assert.fail()).events,events);
+    assert.ok(events.some(e=>e.message?.includes("Douse flames")));
+    assert.equal(b.frame.action,true);
+    assert.ok(!b.reacted&&!b.frame.bonus);
+    assert.equal(b.mount.action,"dodge");
+    assert.deepEqual(b.burning,[target==="player"?mountId:"player"]);
+    assert.throws(()=>run(douse(b.burning[0])),/Action spent/);
+    assert.equal(b.burning.length,1);
+  }
+});
+test("Douse refuses stale, distant, blocked, absent, preview, incapacitated and spent commands",()=>{
+  for(const block of ["stale","distant","wall","absent","preview","stunned","attack","slow"]){
+    const {b,pc,run}=setup();
+    run(mount);
+    b.burning=[mountId];
+    assert.ok(flames(pc,b).some(o=>!o.reason));
+    if(block==="stale")delete b.burning;
+    if(block==="distant"||block==="wall"){
+      b.mount.riding=false;
+      b.mount.position=at(block==="wall"?1:2);
+      if(block==="wall"){
+        b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+        b.spellZone={name:"wall of force",center:at(3),rounds:3,tier:5,entered:[]};
+      }
+    }
+    if(block==="absent")delete b.mount;
+    if(block==="preview")b.rules.edition="2024";
+    if(block==="stunned")b.frame.conditions.push({id:"stunned",source:"x",duration:2});
+    if(block==="attack")b.slots=1;
+    if(block==="slow"){
+      b.frame.bonus=true;
+      b.frame.conditions.push({id:"slow",source:"x",duration:2});
+    }
+    assert.ok(!flames(pc,b).some(o=>!o.reason),block);
+    const before=structuredClone(b);
+    assert.throws(()=>run(douse(mountId)),undefined,block);
+    assert.deepEqual(b,before);
+  }
+});
+test("Douse reaches a parked mount and a fallen adjacent recruit without healing or stabilizing them",()=>{
+  const {pc,b,run}=setup();
+  run(mount);
+  b.mount.riding=false;b.mount.position=at(1);
+  b.burning=[mountId];
+  run(douse(mountId));
+  assert.ok(!b.burning);
+  const state=setup();
+  const npc=innParty(5)[0],id="companion-"+npc.id;
+  state.b.frame.party.push({id,currentHp:0,position:at(1),temporaryHp:0,conditions:[]});
+  state.b.deathSaves={[id]:{failures:2,successes:0,dead:false}};
+  state.b.burning=[id];
+  state.run(douse(id));
+  assert.ok(!state.b.burning);
+  assert.equal(state.b.deathSaves[id].failures,2);
+  assert.equal(state.b.frame.party[0].currentHp,0);
+});
+test("Solara can heal and douse an adjacent mount but Slow limits her to one action or bonus action",()=>{
+  for(const slow of [false,true]){
+    const {b,run,healer}=ridingWithSolara();
+    b.burning=[mountId];
+    if(slow)healer.conditions.push({id:"slow",duration:2,source:"x"});
+    const {events}=run({kind:"advance"});
+    assert.equal(healingEvents(events).length,1);
+    assert.equal(events.some(e=>e.message?.includes("Douse flames")),!slow);
+    assert.equal(!!b.burning,slow);
+    assert.ok(!events.some(e=>e.name?.includes("Sacred Flame")));
+  }
+});
+test("a companion douses a burning casualty before stabilization but puts first aid ahead of its own flames",()=>{
+  for(const burning of [true,false]){
+    const {b,pc,run}=setup();
+    const npc=innParty(pc.level).find(n=>n.class==="Fighter"),id="companion-"+npc.id;
+    const ally={id,currentHp:npc.maxHp,temporaryHp:0,position:at(1),conditions:[]};
+    b.frame.party.push(ally);
+    b.partyResources[id]={wind:true,used:{}};
+    b.initiative.combatants.splice(1,0,{...ally,name:npc.name,type:"companion",isActive:true,maxHp:npc.maxHp});
+    run({kind:"end"});
+    b.frame.hp=0;
+    b.deathSaves={player:{failures:2,successes:0,stable:false}};
+    b.burning=burning?["player",id]:[id];
+    const {events}=run({kind:"advance"},10);
+    assert.equal(events.some(e=>e.message?.includes("Douse flames")),burning);
+    assert.deepEqual(b.burning,[id]);
+    assert.equal(ally.currentHp,npc.maxHp-10);
+    assert.equal(!!b.deathSaves.player.stable,!burning);
+  }
+});
+test("Douse can aid a living conjured creature without spending its turn or ending concentration",()=>{
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"druid",wis:18,spells:{prepared:["Conjure Animals"],slotsMax:{3:2},slotsUsed:{}}});
+  run({kind:"cast",spell:"Conjure Animals",tier:3,beast:"polar_bear",center:at(1),target:"ground"},10);
+  const id=b.summons.ids[0];
+  b.burning=[id];
+  b.frame.action=false;
+  const focus=structuredClone(b.frame.focus),pack=structuredClone(b.summons);
+  run(douse(id));
+  assert.ok(!b.burning);
+  assert.deepEqual(b.frame.focus,focus);
+  assert.deepEqual(b.summons,pack);
+});

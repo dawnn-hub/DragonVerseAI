@@ -899,3 +899,46 @@ test("Spiritual Weapon can be placed above non-walkable water but never in a wal
   place(2);
   assert.deepEqual(b.spiritualWeapon,spectral(2));
 });
+
+test("the last enemy's death cannot bypass a fire, duplicate a turn or issue victory before Douse",()=>{
+  const b=fixture("fire_elemental");
+  b.burning=["player"];
+  b.frame.enemies[0].currentHp=1;
+  const hit=act(b,{kind:"strike",target:"e"},18);
+  assert.equal(b.frame.enemies[0].currentHp,0);
+  assert.equal(b.phase,"player");
+  assert.ok(hit.some(e=>e.message?.includes("Douse flames")));
+  const saved=JSON.parse(JSON.stringify(b));
+  const douse={kind:"feature",id:"douse:player"};
+  assert.throws(()=>act(b,douse),/Action spent|unavailable/);
+  assert.throws(()=>act(b,"leave"),/Douse flames/);
+  assert.deepEqual(JSON.parse(JSON.stringify(b)),saved);
+  for(const state of [b,saved]){
+    act(state,"end");
+    assert.equal(state.phase,"others");
+    const advance=act(state,"advance",4);
+    assert.equal(advance.filter(e=>e.name==="Burning").length,1);
+    assert.equal(state.frame.hp,136);
+    assert.equal(state.round,2);
+    assert.ok(state.features.some(f=>f.id===douse.id&&!f.reason));
+    act(state,douse);
+    assert.equal(state.phase,"won");
+    assert.equal(state.burning,undefined);
+    assert.throws(()=>act(state,douse),/closed/);
+  }
+});
+test("a companion can put out the last flame and a dead spirit cannot hold the encounter open",()=>{
+  const b=fixture("fire_elemental");
+  const ally=companion(b);
+  b.burning=["player","departed-spirit"];
+  b.frame.enemies[0].currentHp=1;
+  act(b,{kind:"strike",target:"e"},18);
+  assert.deepEqual(b.burning,["player"]);
+  act(b,"end");
+  const aid=act(b,"advance",4);
+  assert.ok(aid.some(e=>e.message?.includes("Douse flames")));
+  assert.ok(ally.currentHp>0);
+  assert.equal(b.frame.hp,140);
+  assert.equal(b.phase,"won");
+  assert.equal(b.burning,undefined);
+});

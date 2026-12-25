@@ -436,3 +436,63 @@ test("a silent adjacent archer can be smelled but a bear cannot use keen hearing
     assert.equal(noticeArcher(kind,1,{silent:true,condition:"deafened"}).passive,"18");
   assert.equal(noticeArcher("brown_bear",2).passive,"13");
 });
+
+function elementalScene(){
+  const {b}=searchScenario("bandit");
+  b.sight.rows=[".".repeat(32)];
+  b.monsters.push({id:"flame",template:"fire_elemental",name:"Fire Elemental"});
+  b.frame.enemies.push({id:"flame",currentHp:20,position:{q:2,r:0},conditions:[]});
+  return b;
+}
+test("Fire Elemental illumination follows the source across reloads without changing the terrain",()=>{
+  const b=elementalScene();
+  const map=spellLight(b);
+  for(const [q,sense] of [[8,"clear"],[9,"dim"],[14,"dim"],[15,"unseen"]]){
+    checkPlayerSight(b,q*5,sense!=="unseen");
+    assert.equal(searchSense(b,observer(b),b.frame.enemies[0]),sense);
+  }
+  const moved=JSON.parse(JSON.stringify(b));
+  moved.frame.enemies[1].position.q=28;
+  checkPlayerSight(moved,40,false);
+  checkPlayerSight(moved,80,true);
+  assert.equal(illumination(map,{q:8,r:0}),"bright");
+  assert.deepEqual(moved.sight.dark.lights,[]);
+  moved.frame.enemies[1].currentHp=0;
+  checkPlayerSight(JSON.parse(JSON.stringify(moved)),80,false);
+  b.rules.edition="2024";
+  assert.equal(sees(b,observer(b),b.frame.enemies[1]),false);
+});
+test("light can reveal a second target without revealing its hidden source or passing through cover",()=>{
+  const b=elementalScene(),source=b.frame.enemies[1];
+  source.position.q=12;
+  source.conditions=[{id:"hidden",duration:-1}];
+  assert.equal(sees(b,observer(b),source),false);
+  assert.equal(playerSeesTarget(spellLight(b),b.position,source.position,[],source.conditions),false);
+  checkPlayerSight(b,20,true);
+  b.frame.conditions=[{id:"blinded",duration:1}];
+  checkPlayerSight(b,20,false);
+  b.frame.conditions=[];
+  b.sight.rows=["........#......."];
+  checkPlayerSight(b,20,false);
+  b.sight.rows=["................"];
+  b.frame.focus={spellName:"darkness"};
+  b.spellZone={name:"darkness",tier:2,center:source.position,rounds:4};
+  checkPlayerSight(b,20,false);
+});
+test("shared hexes in 2014 still need light or a sense for both sight and Perception",()=>{
+  const b=elementalScene(),other=b.frame.enemies[0];
+  b.frame.enemies[1].position.q=12;
+  checkPlayerSight(b,0,true);
+  assert.equal(searchSense(b,observer(b),other),"dim");
+  b.frame.enemies[1].currentHp=0;
+  checkPlayerSight(b,0,false);
+  assert.equal(sees(b,other,observer(b)),false);
+  assert.equal(sees(b,observer(b),observer(b)),true);
+  b.sight.dark.playerRange=60;
+  checkPlayerSight(b,0,true);
+  assert.equal(searchSense(b,observer(b),other),"dim");
+  assert.equal(sees(b,other,observer(b)),false);
+  b.rules.edition="2024";
+  b.sight.dark.playerRange=0;
+  assert.equal(sees(b,observer(b),other),true);
+});

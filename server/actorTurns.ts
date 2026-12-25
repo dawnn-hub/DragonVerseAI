@@ -1,6 +1,7 @@
 import {goblinHide} from "./goblinHide";
 import {stampRevival} from "./revivalClock";
-import {fireFormContact} from "./fireForm";
+import {companionDouse} from "./douse";
+import {burnStart,fireFormContact,ignite,pruneBurning} from "./fireForm";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -397,6 +398,10 @@ function shockHit(holder:Pick<Actor,"conditions">,source:string,label:string,r:E
 }
 
 export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,half=false,missile?:"deflect"|"return"){
+  // Shield, Defensive Duelist and redirected duplicates never reach this
+  // point. Uncanny Dodge reduces damage but the Touch still connects.
+  if(p.attack==="Touch"&&p.attackerId&&b.monsters.some(m=>m.id===p.attackerId&&m.template==="fire_elemental"))
+    ignite(b,"player",r);
   // Snapshot before absorption. The melee hit that removes the last
   // temporary HP still triggers the spell, even for a critical hit.
   const ward=agathys(b,hero);
@@ -710,7 +715,9 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     if(b.round===1&&b.ambushed?.includes(target.id))
       parts.push({name:"Surprise Attack",dice:"2d6",type:weapon.damageType});
   }
+  const touch=m.id==="fire_elemental"&&weapon.name==="Touch";
   if(target.id===mountId){
+    if(touch)ignite(b,target.id,r);
     const damage=r.damage(parts,target,{critical:hit.critical});
     mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
     return;
@@ -718,6 +725,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   if(!player){
     const defense=companionDefense(b,hero,r,target,hit);
     if(defense==="shield")return;
+    if(touch)ignite(b,target.id,r);
     if(shock)shockHit(target,a.id,nameOf(b,target),r);
     const damage=r.damage(parts,target,{critical:hit.critical,uncanny:defense==="dodge"});
     const prior=target.currentHp;
@@ -771,7 +779,11 @@ function finishCompanionCast(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engin
 // attack defenses or inherit a critical hit from the triggering strike.
 export function fireFormAlly(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine){
   if(!a.currentHp||!fireFormContact(b,a.position,t))return;
-  const hit=r.damage([{name:"Fire Form",type:"fire",dice:"1d10"}],a);
+  fireDamageAlly(b,hero,a,"Fire Form",r);
+}
+
+export function fireDamageAlly(b:Battle,hero:Character,a:Actor,name:string,r:Engine){
+  const hit=r.damage([{name,type:"fire",dice:"1d10"}],a);
   if(a.id===mountId){
     mountedHit(b,hero,r,hit.hpLoss);
     return;
@@ -779,8 +791,8 @@ export function fireFormAlly(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine){
   const prior=a.currentHp;
   a.currentHp=Math.max(0,prior-wardLoss(b,a,r,hit.hpLoss));
   a.temporaryHp=hit.temporaryHp;
-  effect(r,nameOf(b,a)+" · Fire Form · "+a.currentHp+" HP remaining");
-  if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,profile(b,a).maxHp,r);
+  effect(r,nameOf(b,a)+" · "+name+" · "+a.currentHp+" HP remaining");
+  if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,profile(b,a).maxHp,r,!prior);
 }
 
 function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,completing?:CompanionCast,
@@ -831,6 +843,9 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine,comp
   // creature with the fewest failures left before death.
   const rescue=!resume&&!completing&&allies.filter(x=>!x.currentHp&&dying(b,x.id)&&distance(a,x)<=5&&!blocked(b,a,x))
     .sort((x,y)=>(b.deathSaves?.[y.id]?.failures??0)-(b.deathSaves?.[x.id]?.failures??0))[0];
+  // A movement interrupt or a committed delayed spell cannot grant
+  // another action. Slow also ends this turn after a bonus action above.
+  if(!resume&&!completing&&companionDouse(b,a,r,rescue?rescue.id:undefined))return;
   if(rescue){
     const template=NPC_CLASS_TEMPLATES[cls];
     const wis=template?getScaledAbilityScores(template.baseStats,template.primaryAbility,npc.level).wis:10;
@@ -1189,6 +1204,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       a.conditions=[...a.conditions.filter(c=>!selfSpell(c)),...tick(a.conditions.filter(selfSpell))];
       regenerate(b,a,r);
     }
+    if(a&&actor.type==="companion")burnStart(b,hero,actor.id,r);
     if(a)zoneStart(b,hero,r,actor.id);
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
@@ -1271,7 +1287,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
   if(defeated(b)){
     b.phase="lost";effect(r,"The party has fallen.");return r.events;
   }
-  if(!f.enemies.some(a=>stillFighting(b,a))){b.phase="won";return r.events;}
+  // A dead elemental can still leave the party in initiative. Keep
+  // advancing through start-of-turn damage and legal rescue actions.
+  pruneBurning(b);
+  if(!b.burning&&!f.enemies.some(a=>stillFighting(b,a))){b.phase="won";return r.events;}
   if(order.currentIndex===order.combatants.length-1){
     boss?.schedule();
     if(defeated(b)){b.phase="lost";return r.events;}
@@ -1314,6 +1333,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       effect(r,"Armor of Agathys expires · remaining temporary HP lost");
     }
     mountedStart(b);
+    burnStart(b,hero,mountId,r);
+    burnStart(b,hero,"player",r);
     zoneStart(b,hero,r,"player");
     if(f.hp&&resolveCharacter(hero).feats.has("alert"))endSurprise(f);
     for(const e of [...f.enemies,...f.party]){

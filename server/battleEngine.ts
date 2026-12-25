@@ -1,4 +1,4 @@
-import {fireFormHero} from "./fireForm";
+import {fireFormHero,pruneBurning} from "./fireForm";
 import {restorationCast} from "./innRestoration";
 import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
@@ -306,6 +306,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(b.rules.edition==="2014"&&sheet.feats.has("mobile")&&b.phase==="player")b.mobileTargets??=[];
   else if(!sheet.feats.has("mobile")||b.rules.edition!=="2014")delete b.mobileTargets;
   const pendingCast=b.delayedCast;
+  pruneBurning(b);
+  const hadFoes=f.enemies.some(e=>stillFighting(b,e));
   const playerTurn=b.phase==="player",priorLink=b.spellZone,priorAction=f.action,priorSlots=b.slots;
   let events:Trace=[],strike:StrikeResult|undefined;
   const gearEvents:Trace=[];
@@ -317,6 +319,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   // legacy empty prompts that have no damage packet to resolve.
   const canWithdraw=c.kind==="leave"&&(b.rules.edition!=="2014"||!b.smite?.parts.length);
   requireRule(!b.smite||c.kind==="smite"||canWithdraw,"Resolve Divine Smite first");
+  requireRule(c.kind!=="leave"||!b.burning,"The party is still burning. Resume combat and use Douse flames before withdrawing.");
   primalAllowed(b,hero,c);
   const from=key(b.position);
   if(c.kind==="smite"){
@@ -543,7 +546,14 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     events.push(...r.events);
     if(defeated(b))b.phase="lost";
   }
-  if(b.phase!=="left"&&b.phase!=="lost"&&!b.frame.enemies.some(e=>stillFighting(b,e))) b.phase="won";
+  // A dismissed or fallen spirit cannot hold up victory, even if it
+  // vanished on the same hit that killed the last hostile.
+  if(b.burning&&b.summons)cleanupSummons(b,events,false,true);
+  pruneBurning(b);
+  if(b.phase!=="left"&&b.phase!=="lost"&&!b.frame.enemies.some(e=>stillFighting(b,e))){
+    if(!b.burning)b.phase="won";
+    else if(hadFoes)log("Enemies defeated · use Douse flames under Combat features to put out the fire.");
+  }
   if(["won","lost","left"].includes(b.phase))primalCleanup(b,events);
   checkGrip(b,events);
   const closed=["won","lost","left"].includes(b.phase);
@@ -575,6 +585,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     expireFocus(b,hero.id);
   if(closed&&travel)travel.pack=leaveSummons(b,travel.now,hero.id);
   cleanupSummons(b,events,closed,false,undefined,closed&&!!travel?.pack);
+  pruneBurning(b);
   for(const a of f.enemies)pruneEnemyFocus(a,events,false,b);
   if(closed)finishSaves(b,hero,die,events);
   if(gearEvents.length)events.unshift(...gearEvents);

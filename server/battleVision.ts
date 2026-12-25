@@ -126,7 +126,7 @@ export function sees(b:Battle,from:Actor,to:Actor,senses=perception(b,from,to)){
     obscures(b.sight,zone,from.position,to.position))return false;
   if(senses.trueSight)return true;
   if(!visible(own,target,senses.seeInvisible))return false;
-  return senses.devilsSight||!b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision);
+  return senses.devilsSight||!b.sight?.dark||litOrInRange(spellLight(b),from.position,to.position,senses.darkvision,b.rules?.edition);
 }
 
 // A search tests discovery, so callers strip only the hidden marker.
@@ -137,7 +137,7 @@ export function searchSense(b:Battle,from:Actor,to:Actor){
   if(senses.blindsight)return "blindsight";
   if(senses.trueSight||senses.devilsSight||!b.sight?.dark)return "clear";
   const light=illumination(spellLight(b),to.position);
-  const darkvision=senses.darkvision>=hexDistance(from.position,to.position)*5;
+  const darkvision=(b.rules?.edition!=="2014"||senses.darkvision>0)&&senses.darkvision>=hexDistance(from.position,to.position)*5;
   return light==="dark"||light==="dim"&&!darkvision?"dim":"clear";
 }
 
