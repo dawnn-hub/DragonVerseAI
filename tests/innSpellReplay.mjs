@@ -179,4 +179,27 @@ try{
   assert.equal((await api(rescue+"/recovery")).vitals.wakeHours,undefined);
   await api(rescue+"/care",{...wait,requestId:crypto.randomUUID()},422);
   console.log("Stabilization persisted one d4, returned 1 HP and advanced time once on concurrent retries.");
+  const archer=await api("characters",{name:"Yew",level:5,class:"fighter",race:"human",dex:16});
+  await db.update(characters).set({equipment:{},inventory:[
+    {name:"Longbow",equipped:true,type:"weapon",quantity:1},
+    {name:"Arrows",type:"ammo",quantity:4},
+    {name:"Silvered Arrows",type:"ammo",equippedSlot:"ammunition",quantity:1}
+  ]}).where(eq(characters.id,archer.id));
+  const bowDuel={...structuredClone(state),phase:"player",id:crypto.randomUUID(),levels:[5]};
+  bowDuel.initiative.combatants.reverse();
+  Object.assign(bowDuel.monsters[0],{name:"Goblin",template:"goblin"});
+  bowDuel.frame.enemies[0].position.q=1;
+  await db.insert(questBattles).values({id:bowDuel.id,characterId:archer.id,state:bowDuel,terrain});
+  const bow="threshold/"+archer.id,bowDuelPath=bow+"/battles/"+bowDuel.id;
+  await api(bowDuelPath,send(0,{kind:"ready",range:10,trigger:"afterAttack"}));
+  await api(bowDuelPath,send(1,{kind:"end"}));
+  await api(bowDuelPath,send(2,{kind:"advance"}));
+  assert.equal((await api(bowDuelPath+"?resume=1")).battle.opportunity.afterAttack,true);
+  assert.equal((await api(bow)).character.inventory[2].quantity,1);
+  const shoot=send(3,{kind:"opportunity",choice:"strike"});
+  const [shot,duplicateShot]=await Promise.all([api(bowDuelPath,shoot),api(bowDuelPath,shoot)]);
+  assert.deepEqual(shot,duplicateShot);
+  assert.deepEqual((await api(bow)).character.inventory.slice(1).map(i=>i.quantity),[4,0]);
+  assert.equal((await api(bowDuelPath+"?resume=1")).battle.revision,4);
+  console.log("A reloaded after-attack response spent the selected projectile once across concurrent requests.");
 }finally{await db.$client.end()}

@@ -6,20 +6,7 @@ import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Trace} from "@shared/rulesEngine/resolution";
 import {meleeProfile} from "@shared/rulesEngine/strike";
 
-type Item={id?:string;visibleId?:string;name:string;type?:string;category?:string;subtype?:string;
-  equipped?:boolean;equippedSlot?:string;quantity?:number;returning?:boolean};
-function ammoKind(item:Item){
-  const typed=[item.category,item.type].some(tag=>/^amm(?:o|unition)$/i.test(tag??""));
-  const name=[item.subtype,item.name].join(" ").trim();
-  // Avoid interpreting a weapon, quiver description or spell scroll as loose ammunition.
-  if(!typed&&!/^(?:(?:crossbow|sling|blowgun) )?(?:arrows?|bolts?|bullets?|needles?)(?: \(\d+\))?$/i.test(name))return;
-  return name.toLowerCase().match(/\b(arrow|bolt|bullet|needle)s?\b/)?.[1]??"other";
-}
-function count(item:Item){
-  const n=item.quantity??1;
-  if(!Number.isSafeInteger(n)||n<0)throw new RangeError("Invalid ammunition quantity");
-  return n;
-}
+import {count,projectile,type Item} from "@shared/rulesEngine/projectiles";
 
 // Called on the working copy after attack resolution. A miss also spends a
 // projectile. The battle transaction rolls back the roll and inventory together.
@@ -52,14 +39,9 @@ export function spendAmmunition(hero:Character,b:Battle,targetId:string,events:T
     log(weapon.name+" thrown · "+left+" left"+(!left?" · last copy recovered after combat":""));
     return;
   }
-  const kind=/crossbow/i.test(weapon.name)?"bolt":/blowgun/i.test(weapon.name)?"needle":
-    /sling/i.test(weapon.name)?"bullet":/bow/i.test(weapon.name)?"arrow":undefined;
-  if(!kind)return;
-  const ammo=items.filter(i=>i&&ammoKind(i));
-  if(!ammo.length)return; // Legacy starter gear has no ammunition records.
-  const stacks=ammo.filter(i=>ammoKind(i)===kind&&count(i)>0);
-  const stack=stacks.find(i=>i.equipped||i.equippedSlot==="ammunition")??stacks[0];
-  if(!stack)throw new RangeError("Out of "+kind+"s for "+weapon.name);
+  const shot=projectile(items,weapon);
+  if(!shot)return;
+  const {kind,stack,stacks}=shot;
   // Leave an empty stack so the next request cannot revert to unlimited shots.
   stack.quantity=count(stack)-1;
   log(weapon.name+" · spent 1 "+kind+" · "+stacks.reduce((n,i)=>n+count(i),0)+" left");

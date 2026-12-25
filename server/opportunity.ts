@@ -1,3 +1,4 @@
+import {projectile} from "@shared/rulesEngine/projectiles";
 import {summonName,summonStrike} from "./summons";
 import {mageShield} from "./counterspell";
 import {canRelease} from "./readiedSpell";
@@ -86,9 +87,11 @@ export function reactionWeapon(b:Battle,hero:Character){
 }
 
 export function rangedTrigger(b:Battle,hero:Character,reach:number){
-  const weapon=resolveCharacter(hero).weapon,profile=weaponProfile(weapon);
+  const {weapon,carried}=resolveCharacter(hero),profile=weaponProfile(weapon);
   if(!weapon||b.wild||b.grip||!profile.ranged||reach>profile.far||reach<5||reach%5)
     throw new RangeError("Choose a valid trigger distance for an equipped ranged weapon");
+  if(b.rules.edition==="2014"&&!profile.thrown)
+    projectile(Array.isArray(carried)?carried:[],weapon);
   return {name:weapon.name,reach};
 }
 
@@ -112,7 +115,17 @@ function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],
   const ready=b.ready;
   if(!ready||b.reacted||hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
   if(ready.spell&&!canRelease(b,mover.id))return false;
-  const weapon=ready.spell?{name:ready.spell,reach:ready.reach}:ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
+  let weapon;
+  try{
+    weapon=ready.spell?{name:ready.spell,reach:ready.reach}:ready.ranged?rangedTrigger(b,hero,ready.reach):reactionWeapon(b,hero);
+  }catch(error){
+    // Equipment can change between commands. An invalid readied shot
+    // must never block the attacker's turn or refund the spent action.
+    if(!ready.ranged||!(error instanceof RangeError))throw error;
+    delete b.ready;
+    r.events.push({kind:"effect",message:"Readied shot lost · "+error.message});
+    return false;
+  }
   if(!ready.spell&&(weapon.name!==ready.weapon||weapon.reach!==ready.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
   const attacked=ready.trigger==="afterAttack";

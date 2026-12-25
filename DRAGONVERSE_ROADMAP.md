@@ -52,12 +52,19 @@ War Caster gives concentration advantage on damage and offers supported single-t
 
 Hellish Rebuke can follow damage from visible weapon attackers and the Mage’s Fire Bolt, Magic Missile, Fireball or Cone of Cold. A simultaneous volley has a single post-damage prompt. The 2014 Tiefling’s Infernal Legacy provides a level 2 cast from character level 3, with its own long-rest use. A character who knows the spell can choose a slot instead. Other creature-sourced damage triggers and longer interrupt chains remain open.
 
+### Ammunition and reaction follow-up from ec811edb, December 25
+
+The 2014 Inn checks [silvered ammunition](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/equipment) and [magic ammunition](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/magic-items) on the stack selected from the sheet. An equipped stack takes priority. Silver bypasses the appropriate undead defense without ignoring Stoneskin. A magicBonus of 1–3 modifies the attack and damage in addition to the launcher. Ammo is spent even on a miss. Empty stacks block Ready and a stale shot cannot stall enemy initiative. Manual recovery of expended ammunition, richer projectile riders and the legacy unlimited-ammo fallback still need work.
+
+- The full combat suite passed 273 tests with zero skips. TypeScript passed. The prior disposable server run also covered all five boss arenas, concurrent boss rewards and weapon strike transactions with `tests/innBosses.mjs` and `tests/weaponStrikes.mjs`.
+- A fresh disposable server passed battle, spell catalog and spell replay tests. Reloading a pending after-attack shot and submitting two concurrent answers spent exactly one silvered arrow and preserved all four ordinary arrows.
+
 ### Inn combat audit from PR #2 at e6d61f82, December 25
 
 Combat is incomplete and the art gate remains closed. This pass used the [2014 combat rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat), [rest rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/adventuring), [spell entries](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spells), [monster entries](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monsters) and [Sage Advice on reaction timing](https://www.dndbeyond.com/sources/dnd/sac/sage-advice-compendium).
 
 - Fog Cloud and Darkness use fixed ground centers, concentration and sight checks. The aiming dialog scales the fog radius by slot level. Devil’s Sight works through darkness but cannot pierce fog. Wind dispersal, object anchors, more magical light interactions and elevation remain open.
-- Slow limits monster and companion attacks. Fire Elemental and Shadow distinguish magical damage from ordinary physical attacks. Silver bypasses applicable Wight and Wraith defenses. Track ammunition materials and Fire Elemental water exposure separately.
+- Slow limits monster and companion attacks. Fire Elemental and Shadow distinguish magical damage from ordinary physical attacks. Silver bypasses applicable Wight and Wraith defenses. Fire Elemental water exposure remains open.
 - After a 2014 fight, finish death saves in initiative order. On victory, available helpers attempt DC 10 Medicine automatically, prioritizing failures and assuming free access. Stable survivors roll 1d4 hours to recover 1 HP. A stable hero can wait without taking a rest. Inn rescue remains a separate house rule. The roster and initial resources still originate in the browser. Rehired allies retain recorded spending, and recorded allies currently share rest time even when dismissed.
 - `npm run test:combat` passed 272 tests with zero skips. `npm run check` passed. Disposable PostgreSQL runs of `tests/battle.mjs`, `tests/innSpellCatalog.mjs` and `tests/innSpellReplay.mjs` covered three generated encounter starts with stale party data, concurrent rest and wait retries, a persisted wake roll, summon commands, mount redirection, wall panels and slot debits. Chromium exercised the isolated Ready and ground-aim controls, including Cure Wounds restrictions, upcast fog and Darkness. Full campaign play remains unverified.
 

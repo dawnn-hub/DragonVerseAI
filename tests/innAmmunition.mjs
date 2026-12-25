@@ -53,3 +53,31 @@ spend(hero("Shortbow",{name:"Quiver",description:"Holds 20 arrows",quantity:1}))
   assert.deepEqual(b,before);
 }
 console.log("Ammunition, thrown stacks, returns, missed strikes and empty-stack rollback passed");
+
+// An equipped silvered stack wins over the first ordinary stack. The
+// second swing must resolve with the actual remaining ordinary arrow.
+for(const [target,edition,hp] of [["wight","2014",44],["wraith","2014",44],["shadow","2014",47],["wight","2024",47]]){
+  const b=battle(),h=hero("Longbow",ammo("Arrows",1),{...ammo("Arrows",1),silvered:true,equippedSlot:"ammunition"});
+  b.rules.edition=edition;
+  Object.assign(b.monsters[0],{template:target,resistances:["nonmagical"]});
+  h.inventory[0].properties="Silvered";
+  const attack=()=>advanceBattle(b,{"0,0":5,"1,0":5,"2,0":5},h,{kind:"strike",target:"g"},s=>s===20?15:3);
+  assert.equal(attack().strike.hp,hp);
+  assert.deepEqual(h.inventory.slice(1).map(i=>i.quantity),[1,0]);
+  assert.equal(attack().strike.hp,hp-3);
+  assert.deepEqual(h.inventory.slice(1).map(i=>i.quantity),[0,0]);
+}
+console.log("Silvered projectile selection, launcher isolation, depletion and preview rules passed");
+
+for(const edition of ["2014","2024"]){
+  const b=battle(),h=hero("Longbow",{...ammo("Arrows",1),magicBonus:2},ammo("Arrows",1));
+  b.rules.edition=edition;
+  Object.assign(b.monsters[0],{template:"shadow",resistances:["nonmagical"],ac:17});
+  h.inventory[0].magicBonus=1;
+  const shoot=()=>advanceBattle(b,{"0,0":5,"1,0":5,"2,0":5},h,{kind:"strike",target:"g"},s=>s===20?8:3);
+  const first=shoot();
+  assert.equal(first.strike.hp,edition==="2014"?41:50);
+  assert.equal(shoot().strike.hit,false);
+  assert.deepEqual(h.inventory.slice(1).map(i=>i.quantity),[0,0]);
+}
+console.log("Enchanted launcher and ammunition bonuses use the same stack for the hit and damage rolls");

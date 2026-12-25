@@ -1,3 +1,4 @@
+import {projectile} from "./projectiles";
 import {resolveCharacter,attackCount} from "./character";
 import {grapplePenalty,type DamageOptions} from "./resolution";
 import {z} from "zod";
@@ -95,6 +96,15 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const rulesRoll=createResolver(liveDie,rules);
     const weapon=weaponItem?.name||"Unarmed strike";
     const mods=weaponModifiers(character,weaponItem,isRanged,input.edition);
+    const missile=legacy&&weaponItem&&isRanged&&!throwable?
+      projectile(Array.isArray(sheet.carried)?sheet.carried:[],weaponItem)?.stack:undefined;
+    const enabled=missile&&(!missile.requiresAttunement||missile.attuned);
+    const bonus=enabled&&[1,2,3].includes(missile.magicBonus??0)?missile.magicBonus!:0;
+    if(bonus){
+      const modifier={name:missile!.name+" · ammunition",value:bonus};
+      mods.attack.push(modifier);
+      mods.damage.push(modifier);
+    }
     const sharpshooter=sheet.feats.has("sharpshooter")&&isRanged;
     const hit=rulesRoll.attack({
       ...vision,castShield:()=>vision?.mageShield?.(rulesRoll)??false,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover:sharpshooter?0:cover,mods:mods.attack,
@@ -113,7 +123,8 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       if(riders.length>8)throw new RangeError("Too many weapon damage riders");
       const type=typedDamage(base,getWeaponDamageType(weaponItem));
       const item=weaponItem as (typeof weaponItem & {magical?:boolean;isMagic?:boolean})|null;
-      const magic=!item&&legacy&&sheet.levels.monk>=6||!!item&&(!item.requiresAttunement||item.attuned)&&
+      const magic=!!(enabled&&(bonus||missile.magical||missile.isMagic||/\bmagical\b/i.test(missile.properties??"")))||
+        !item&&legacy&&sheet.levels.monk>=6||!!item&&(!item.requiresAttunement||item.attuned)&&
         !!(item.magicBonus||item.magical||item.isMagic||/\bmagical\b/i.test(item.properties??""));
       const parts:Part[]=[{name:weapon,dice:base,type,magic}];
       for(const dice of riders)parts.push({name:weapon+" rider",dice,type:typedDamage(dice,type),magic});
@@ -142,10 +153,10 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
       const savage=hit.critical&&!rangedAttack&&weaponItem&&sheet.halfOrc&&input.edition==="2014"?1:0;
       const brutal=hit.critical&&!rangedAttack&&weaponItem&&input.edition==="2014"?
         [9,13,17].filter(level=>sheet.levels.barbarian>=level).length:0;
-      // A silvered launcher does not silver its ammunition. Keep the
-      // actual weapon's property through the pending Divine Smite receipt.
-      const silvered=legacy&&item&&!ammunition&&(!isRanged||throwable)&&
-        ((item as {silvered?:boolean}).silvered===true||/\bsilvered\b/i.test([item.name,item.properties].join(" ")));
+      // A silvered launcher does not silver its ammunition.
+      const source=isRanged&&!throwable?missile:item;
+      const silvered=legacy&&source&&((source as {silvered?:boolean}).silvered===true||
+        /\bsilvered\b/i.test([source.name,source.properties].join(" ")));
       const options={critical:hit.critical,flat:mods.damage,greatWeapon,savage,brutal,...(silvered?{silvered:true}:{})};
       if(applyDamage){
         ({hp,temporaryHp}=applyDamage(rulesRoll,parts,options,!rangedAttack&&(!!weaponItem||rules.edition==="2024")));

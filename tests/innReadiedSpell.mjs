@@ -443,3 +443,19 @@ test("2014 Slow limits a companion to one attack or a bonus-action recovery",()=
     assert.equal(countAttacks(events),wounded?0:1);
   }
 });
+
+test("empty ammunition blocks Ready and stale shots cannot stall a turn after reconnect",()=>{
+  const pc={...hero,inventory:[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:0}]};
+  const b=fixture("zombie"),command=afterAttack({kind:"ready",range:10});
+  assert.throws(()=>act(b,command,1,pc),/Out of arrows/);
+  assert.equal(b.frame.action,false);
+  pc.inventory[1].quantity=1;
+  act(b,command,1,pc);
+  act(b,"end",1,pc);
+  pc.inventory[1].quantity=0;
+  const resumed=JSON.parse(JSON.stringify(b));
+  const events=act(resumed,"advance",1,pc);
+  assert.ok(events.some(e=>e.message?.includes("Readied shot lost")));
+  assert.equal(resumed.phase,"player");
+  assert.equal(resumed.ready,undefined);
+});
