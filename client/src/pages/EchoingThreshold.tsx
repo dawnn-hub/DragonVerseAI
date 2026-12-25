@@ -5517,7 +5517,7 @@ export default function EchoingThreshold() {
     }
     
     // Determine cast level (use spell's base level if not specified or if cantrip)
-    const castLevel = castTier(spellEffect.level, spellLevel, getSpellSlots(character.class, character.level));
+    const castLevel = castTier(spellEffect.level, spellLevel, spellBudget(character).max);
     
     if(combatState.serverPhase){
       const friendly=spellEffect.type==="healing"||spellEffect.type==="buff";
@@ -6513,7 +6513,7 @@ export default function EchoingThreshold() {
               if (!character) return;
               
               const spellEffect = getSpellEffect(spellName);
-              const castLevel = castTier(spellEffect?.level ?? spellLevel ?? 0, spellLevel ?? 0, getSpellSlots(character.class, character.level));
+              const castLevel = castTier(spellEffect?.level ?? spellLevel ?? 0, spellLevel ?? 0, spellBudget(character).max);
               
               if (combatState) {
                 await resolveSpellCast(spellName, castLevel, selectedEnemy, false, selectedCompanion?.id);

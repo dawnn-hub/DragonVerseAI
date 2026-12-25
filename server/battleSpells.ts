@@ -10,7 +10,7 @@ import {BUFF_REGISTRY,SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {getSpellByName} from "@shared/data/spellRegistry";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {nextCast,spellBudget,projectileCount} from "@shared/rulesEngine/casting";
-import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Battle,Command,Frame} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
 import {calculateSpellDamage,calculateSpellHealing,consumeSpellSlot,getSpellEffect,getSpellcastingInfo,type SpellEffect} from "@shared/spellcasting";
@@ -34,6 +34,34 @@ export function stopFocus(b:Battle,source:string){
   delete f.focus;
 }
 
+// The shared catalog also serves legacy games. Never mutate a catalog entry
+// when applying the rules selected for a particular encounter.
+function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  const spell=getSpellEffect(name);
+  if(!spell||edition==="2014")return spell;
+  if(spell.healing){
+    const healing=spell.healing;
+    switch(name){
+      case "healing word":
+      case "cure wounds":
+        return {...spell,healing:{...healing,dice:2,perLevel:{dice:2,sides:healing.sides}}};
+      case "mass healing word":return {...spell,healing:{...healing,dice:2}};
+      case "mass cure wounds":return {...spell,healing:{...healing,dice:5}};
+    }
+  }
+  if(spell.damage){
+    switch(name){
+      case "inflict wounds":
+        return {...spell,attackType:"none",save:"con",saveHalf:true,damage:{...spell.damage,dice:2}};
+      case "poison spray":return {...spell,save:undefined,attackType:"ranged",range:"30 feet"};
+      case "chill touch":return {...spell,attackType:"melee",range:"Touch",damage:{...spell.damage,sides:10}};
+      case "vicious mockery":return {...spell,damage:{...spell.damage,sides:6}};
+      case "acid splash":return {...spell,areaOfEffect:{type:"sphere",size:5}};
+    }
+  }
+  return spell;
+}
+
 // Use hex distances for range. Project centers onto the caster-to-target axis
 // for a five-foot line or a cone as wide as its distance from the origin.
 function inArea(origin:Hex,aim:Hex,p:Hex,area:NonNullable<SpellEffect["areaOfEffect"]>){
@@ -50,7 +78,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   const f=b.frame,{tier}=c,{book,max,used}=spellBudget(hero);
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const key=normalize(c.spell),name=key==="hunters mark"?"hunter's mark":key;
-  const spell=getSpellEffect(name),time=getSpellByName(name)?.castingTime;
+  const spell=battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
   const ready=spell.level?(book.prepared?.length?book.prepared:book.known):[...book.cantripsKnown??[],...book.known??[]];
   requireRule(ready?.some(entry=>{
@@ -84,12 +112,14 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }
   const selfRange=range.startsWith("self")||spell.selfOnly;
+  if(!area&&(selfRange||spell.targetType==="self"))requireRule(target===self,"This spell targets only the caster");
   const reach=selfRange&&area?area.size:selfRange?0:limit;
   requireRule(feet(b.position,target.position)<=reach,"Target out of range");
   // Check the chosen point before any expenditure or concentration change.
   requirePath(b,b.position,target.position);
   const needsSight=["magic missile","healing word","mass healing word","hold person","hex","hunter's mark",
-    "sacred flame","vicious mockery","toll the dead","poison spray","acid splash","bane"].includes(name);
+    "sacred flame","vicious mockery","toll the dead","bane"].includes(name)||
+    (b.rules.edition==="2014"&&["poison spray","acid splash"].includes(name));
   const seen=(a:Actor)=>!needsSight||sees(b,self,a);
   requireRule(seen(target),"You must be able to see the target");
   const origin=area&&!selfRange&&!friend?target.position:b.position;
@@ -116,7 +146,15 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   }
   requireRule(targets.length,"No targets in the area");
   const monster=(a:Actor)=>MONSTER_REGISTRY[b.monsters.find(m=>m.id===a.id)!.template];
-  if(name==="hold person")requireRule(monster(target).type==="humanoid","Hold Person requires a humanoid");
+  if(name==="hold person"){
+    requireRule(monster(target).type==="humanoid","Hold Person requires a humanoid");
+    for(const foe of foes){
+      if(targets.length>=tier-1)break;
+      if(foe===target||monster(foe).type!=="humanoid"||feet(b.position,foe.position)>reach||!seen(foe))continue;
+      if(b.rules.edition==="2014"&&targets.some(other=>feet(foe.position,other.position)>30))continue;
+      targets.push(foe);
+    }
+  }
 
   log(hero.name+" casts "+name+(tier?" · slot "+tier:" · cantrip"));
   if(spell.concentration)stopFocus(b,hero.id);
@@ -164,6 +202,7 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
           mods:[{name:ability,value:mod},{name:"Proficiency",value:prof},{name:"Equipment",value:gear.spellAttackBonus}],attacker:f.conditions,defender:a.conditions,
           disadvantages:[...grapplePenalty(b.rules.edition,f.conditions,a.id),...(spell.attackType==="ranged"&&threatened?["enemy within 5 ft"]:[])]});
         f.conditions=f.conditions.filter(s=>s.id!=="true_strike"&&s.id!=="invisibility");
+        self.conditions=f.conditions;
         if(!hit.hit)continue;
         critical=hit.critical;
       }
@@ -180,6 +219,13 @@ export function castSpell(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"
   if(friend)f.conditions=self.conditions;
   f.conditions=f.conditions.filter(s=>s.id!=="invisibility"||name==="invisibility");
   if(applied&&spell.concentration)f.focus={spellName:name,spellLevel:tier,roundsCast:0};
+  // An attack or spell can end invisibility on the caster. Keep concentration
+  // when another creature remains affected by the caster's spell.
+  if(f.focus){
+    const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+    const affected=(a:Pick<Actor,"conditions">)=>a.conditions.some(s=>s.id===id&&s.source===hero.id);
+    if(id&&!affected(f)&&!f.party.some(affected)&&!f.enemies.some(affected))delete f.focus;
+  }
   f.casts=history;
   if(bonus)f.bonus=true;else f.action=true;
   if(tier)hero.spells={...book,slotsUsed:consumeSpellSlot(used,tier)};

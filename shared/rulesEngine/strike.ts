@@ -3,7 +3,7 @@ import {grapplePenalty,type DamageOptions} from "./resolution";
 import {z} from "zod";
 import type {Character} from "../schema";
 import {equippedWeapon as resolveWeapon} from "../expedition";
-import {weaponModifiers,getWeaponDamage,getWeaponDamageType} from "../combatStats";
+import {weaponProfile,weaponModifiers,getWeaponDamage,getWeaponDamageType} from "../combatStats";
 import {checkFlankingForPlayer,hexDistance as companionHexDistance} from "../combatAI";
 import {active,cannotAct,createResolver,damageType as typedDamage,defaults,type Die,type Part,type Trace} from "./resolution";
 import {BUFF_REGISTRY} from "../data/buffRegistry";
@@ -34,8 +34,8 @@ export type StrikeResult={
 export function meleeProfile(character:Character){
   const weapon=resolveWeapon(character);
   const name=weapon?.name??"";
-  const tags=[name,weapon?.description,weapon?.properties,weapon?.range].join(" ").toLowerCase();
-  if(!weapon||/bow|sling|dart|ammunition|ranged/.test(tags)&&!/thrown|javelin|spear|handaxe|dagger/.test(tags))
+  const {tags,ranged}=weaponProfile(weapon);
+  if(!weapon||ranged)
     return {name:"Unarmed strike",reach:5,unarmed:true};
   return {name,reach:/\breach\b|glaive|halberd|whip|pike|lance/.test(tags)?10:5,unarmed:false};
 }
@@ -49,30 +49,26 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
   character=sheet.hero;
   const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
-    const equippedWeapon = opportunity&&meleeProfile(character).unarmed?null:sheet.weapon;
-    const weaponDesc = equippedWeapon?.description?.toLowerCase() || "";
-    const weaponName = equippedWeapon?.name?.toLowerCase() || "";
-    const isRanged = !opportunity && (weaponDesc.includes("ammunition") || weaponDesc.includes("ranged") || 
-      weaponName.includes("bow") || weaponName.includes("crossbow") || weaponName.includes("dart") || 
-      weaponName.includes("sling"));
-    
-    const weaponItem = equippedWeapon;
+    const weaponItem = opportunity&&meleeProfile(character).unarmed?null:sheet.weapon;
+    const {tags,ranged:isRanged,thrown:throwable,normal,far}=weaponProfile(weaponItem);
+    // Reject exhausted attacks before consuming dice or mutating a live target.
+    const attacksUsed=input.slot+1;
+    const attacks=attacksPerAction(character);
+    const crossbowExpert=sheet.feats.has("crossbow expert");
+    const loading=/loading|crossbow/.test(tags)&&!(crossbowExpert&&/crossbow/.test(tags));
+    const spent=attacksUsed>=attacks || loading;
+    if(attacksUsed>attacks || (input.slot>0 && loading)) throw new RangeError("Action spent");
     const weaponDamage = getWeaponDamage(weaponItem, character);
+    if(weaponDamage==="0")throw new RangeError("This weapon needs a special action rather than a damage roll");
     
     const playerPos = input.playerCombatPosition || { q: 0, r: 0 };
     const companionPositions=input.allies.map(position=>({position,isActive:true}));
     const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
     
     const distance = companionHexDistance(playerPos, enemy.position)*5;
-    const tags = [weaponDesc,weaponName,weaponItem?.properties,weaponItem?.range].join(" ").toLowerCase();
-    const thrown = !opportunity && distance > 5 && /thrown|javelin|dagger|handaxe|spear/.test(tags);
-    const ranges = tags.match(/(\d+)\s*\/\s*(\d+)/);
-    const rangeDefaults = /longbow/.test(tags) ? [150,600] : /heavy crossbow/.test(tags) ? [100,400] :
-      /hand crossbow|sling/.test(tags) ? [30,120] : /javelin/.test(tags) ? [30,120] :
-      thrown || /dart/.test(tags) ? [20,60] : [80,320];
-    const [normal,far] = ranges ? [Number(ranges[1]),Number(ranges[2])] : rangeDefaults;
-    const rangedAttack = isRanged || thrown;
     const reach = meleeProfile(character).reach;
+    const thrown = !opportunity && distance > reach && throwable;
+    const rangedAttack = isRanged || thrown;
     if (distance > (rangedAttack ? far : reach)) {
       throw new RangeError("Target out of range ("+distance+" feet)");
     }
@@ -83,7 +79,6 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const rulesRoll=createResolver(liveDie,rules);
     const weapon=weaponItem?.name||"Unarmed strike";
     const mods=weaponModifiers(character,weaponItem,isRanged);
-    const crossbowExpert=sheet.feats.has("crossbow expert");
     const sharpshooter=sheet.feats.has("sharpshooter")&&isRanged;
     const hit=rulesRoll.attack({
       ...vision,parry:rangedAttack?undefined:vision?.parry,actor:character.name,weapon,target:enemy.name,ac:enemy.ac,cover:sharpshooter?0:cover,mods:mods.attack,
@@ -96,9 +91,15 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     let hp=enemy.currentHp,temporaryHp=enemy.temporaryHp;
     let sneakUsed=usedSneak;
     if(hit.hit){
-      const type=typedDamage(weaponDamage,getWeaponDamageType(weaponItem));
-      const magic=!!(weaponItem?.magicBonus || (weaponItem as {magical?:boolean})?.magical);
-      const parts:Part[]=[{name:weapon,dice:weaponDamage,type,magic}];
+      // Separate elemental riders before assigning weapon damage type or critical dice.
+      const [base,...riders]=weaponDamage.split(/\s*\+\s*(?=\d*d\d+)/i);
+      if(riders.length>8)throw new RangeError("Too many weapon damage riders");
+      const type=typedDamage(base,getWeaponDamageType(weaponItem));
+      const item=weaponItem as (typeof weaponItem & {magical?:boolean;isMagic?:boolean})|null;
+      const magic=!!item&&(!item.requiresAttunement||item.attuned)&&
+        !!(item.magicBonus||item.magical||item.isMagic||/\bmagical\b/i.test(item.properties??""));
+      const parts:Part[]=[{name:weapon,dice:base,type,magic}];
+      for(const dice of riders)parts.push({name:weapon+" rider",dice,type:typedDamage(dice,type),magic});
       if(sheet.levels.paladin>=11&&!rangedAttack&&(weaponItem||rules.edition==="2024"))
         parts.push({name:rules.edition==="2024"?"Radiant Strikes":"Improved Divine Smite",dice:"1d8",type:"radiant",magic:true});
       const adjacent=companionPositions.some(c=>companionHexDistance(c.position,enemy.position)<=1);
@@ -113,8 +114,11 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         const rider=BUFF_REGISTRY[key]?.effects.extraDamageOnHit;
         if(rider) parts.push({...rider,magic:true,name:BUFF_REGISTRY[key].name});
       }
+      const marks=new Set<string>();
       for(const condition of enemy.conditions){
-        if(condition.source!==character.id || !["hex","hunters_mark"].includes(condition.id)) continue;
+        if(condition.duration===0||condition.source!==character.id||marks.has(condition.id)||
+          !["hex","hunters_mark"].includes(condition.id)) continue;
+        marks.add(condition.id);
         parts.push({name:condition.name,dice:"1d6",magic:true,type:condition.id==="hex"?"necrotic":rules.edition==="2024"?"force":type});
       }
       const greatWeapon=sheet.style==="great weapon fighting"&&!rangedAttack&&
@@ -132,11 +136,6 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
         if(!hp) rulesRoll.events.push({kind:"effect",message:enemy.name+" is defeated!"});
       }
     }
-    const attacksUsed=input.slot+1;
-    const attacks=attacksPerAction(character);
-    const loading=/loading|crossbow/.test(tags)&&!(crossbowExpert&&/crossbow/.test(tags));
-    const spent=attacksUsed>=attacks || loading;
-    if(attacksUsed>attacks || (input.slot>0 && loading)) throw new RangeError("Action spent");
     return {events:rulesRoll.events,enemyId:enemy.id,hp,temporaryHp,sneakUsed,spent,
       remaining:spent?0:attacks-attacksUsed,round:input.round,slot:input.slot};
 }

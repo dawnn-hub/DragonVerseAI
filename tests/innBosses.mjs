@@ -10,8 +10,8 @@ import {hexDistance} from "../shared/combatAI.ts";
 
 const templates=QUEST_TEMPLATES.filter(t=>t.bossId);
 assert.equal(templates.length,5);
-function plan(t,level){
-  const quest=convertQuestTemplateToQuestBlock(t),salt="boss-"+t.id;
+function plan(t,level,salt="boss-"+t.id){
+  const quest=convertQuestTemplateToQuestBlock(t);
   const game=new QuestOrchestrator(quest,level,salt,[level]);
   const zone=quest.zones.at(-1).id;
   const {encounters,bossEncounter}=game.getState().encounterCache.get(zone);
@@ -50,8 +50,8 @@ if(process.env.TEST_ORIGIN){
     assert.equal(response.status,status,JSON.stringify(data).slice(0,180));
     return data;
   }
+  const t=templates[0],input=plan(t,20),second=plan(t,20,"second-expedition");
   await api("auth/register",{email:crypto.randomUUID()+"@example.org",password:crypto.randomUUID()});
-  const t=templates[0],input=plan(t,20);
   // High-damage test gear keeps the integration check independent of loot and initiative rolls.
   const hero=await api("characters",{name:"Sera",level:20,class:"fighter",race:"elf",dex:20,str:20,con:20,
     inventory:[{name:"Longsword",type:"weapon",quantity:1,damage:"90d4 slashing",equipped:true}]});
@@ -66,6 +66,12 @@ if(process.env.TEST_ORIGIN){
   await api(base+"/rest",rest,409);
   assert.equal(battle.sight.dark.playerRange,60);
   const path=base+"/battles/"+battle.id;
+  const resumed=await api(path+"?resume=1");
+  assert.equal(resumed.checkpoint,input.checkpoint);
+  assert.deepEqual(resumed.battle,battle);
+  assert.ok(resumed.events.length);
+  await api(path,{commandId:crypto.randomUUID(),revision:99,command:{kind:"leave"}},409);
+  assert.deepEqual((await api(path+"?resume=1")).battle,battle);
   for(let i=0;i<50&&battle.phase!=="won";i++){
     const command=battle.phase!=="player"?{kind:"advance"}:battle.frame.action?{kind:"end"}:
       {kind:"strike",target:battle.monsters[0].id};
@@ -84,7 +90,9 @@ if(process.env.TEST_ORIGIN){
   assert.deepEqual((await api(path)).battle.victory,battle.victory);
   console.log("Concurrent winning commands awarded XP, gold, items, boss credit and unlock once");
 
-  const stale={...input,requestId:crypto.randomUUID(),resources:{wind:false,rages:0,lay:0}};
+  await api(base+"/battles",{...input,requestId:crypto.randomUUID()},409);
+  assert.equal((await api(base)).character.experience,after.character.experience);
+  const stale={...second,resources:{wind:false,rages:0,lay:0}};
   const next=(await api(base+"/battles",stale)).battle;
   assert.equal(next.resources.lay,5);
   assert.equal(next.resources.ki,3);
@@ -96,21 +104,26 @@ if(process.env.TEST_ORIGIN){
   assert.equal(first.resources.relentless,0);
   assert.equal(first.resources.rages,2);
   assert.deepEqual(first.resources.spentItems,["boots"]);
+  await api(base+"/rest",{...rest,edition:"2024"},409);
   const long={...rest,long:true,requestId:crypto.randomUUID()};
   const rested=await api(base+"/rest",long);
   assert.equal(rested.resources.lay,0);
   assert.equal(rested.clock.elapsedHours,9);
+  await api(base+"/rest",rest,409);
+  assert.equal((await api(base+"/recovery")).clock.elapsedHours,9);
   await api(base+"/rest",{...long,requestId:crypto.randomUUID()},409);
   for(const cls of ["warlock","wizard"]){
     const caster=await api("characters",{name:"Vera",level:3,class:cls,race:"elf",
-      spells:{known:["Shield"],slotsUsed:{"1":1}}});
+      spells:{known:["Shield"],slotsMax:{"1":3,"2":1},slotsUsed:{"1":1}}});
     const route="threshold/"+caster.id;
     await api(route+"/rest",rest);
     const spells=(await api(route)).character.spells;
     assert.deepEqual(spells.known,["Shield"]);
     assert.deepEqual(spells.slotsUsed,cls==="warlock"?{}:{"1":1});
     await api(route+"/rest",long);
-    assert.deepEqual((await api(route)).character.spells.slotsUsed,{});
+    const recovered=(await api(route)).character.spells;
+    assert.deepEqual(recovered.slotsUsed,{});
+    assert.deepEqual(recovered.slotsMax,{"1":3,"2":1});
   }
   console.log("Inn carryover, duplicate rest, cooldown, spell retention and recovery passed");
 }

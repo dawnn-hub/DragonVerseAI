@@ -5,7 +5,7 @@ import {defeated} from "./firstAid";
 import {getRacialTraits,RACE_DARKVISION} from "@shared/schema";
 import {attackVision,observer,threatens} from "./battleVision";
 import {weaponHit,finishHit} from "./divineSmite";
-import {reactionWeapon} from "./opportunity";
+import {reactionWeapon,reveal} from "./opportunity";
 import {specialAttack} from "./shove";
 import {checkGrip,release,needsBothHands,escapeGrip} from "./grapple";
 import {sightMap,requirePath} from "@shared/rulesEngine/cover";
@@ -18,7 +18,7 @@ import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator";
 import {convertQuestTemplateToQuestBlock} from "../client/src/lib/questAdapter";
 import {QUEST_TEMPLATES} from "@shared/innQuests";
 import {getAbilityMod,calculateMaxHP,walkingSpeed} from "@shared/combatStats";
-import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
+import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
@@ -28,6 +28,23 @@ import type {Character} from "@shared/schema";
 
 function requireRule(ok:unknown,message:string):asserts ok {
   if(!ok) throw new RangeError(message);
+}
+
+// Placement and subsequent movement must use the same connected component.
+// Walkable islands across a river are not legal spawns for this encounter.
+export function entryComponent(costs:Record<string,number>){
+  requireRule(costs["0,0"],"Invalid entry hex");
+  const terrain:Record<string,number>={"0,0":costs["0,0"]};
+  const queue:Hex[]=[{q:0,r:0}];
+  for(let i=0;i<queue.length;i++){
+    for(const pos of getHexNeighbors(queue[i].q,queue[i].r)){
+      const k=key(pos);
+      if(!costs[k]||terrain[k])continue;
+      terrain[k]=costs[k];
+      queue.push(pos);
+    }
+  }
+  return terrain;
 }
 
 // Keep a small, bounded cache of immutable generated zones. Never cache HP,
@@ -56,17 +73,17 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       encounter.enemies.length===1&&encounter.enemies[0].monsterId===template.bossId,"Invalid boss encounter");
   }
   requireRule(hexDistance(input.origin,encounter.hexPosition)<=encounter.triggerRadius,"Encounter out of reach");
-  const terrain:Record<string,number>={};
+  const costs:Record<string,number>={};
   const cells:Hex[]=[];
   for(const h of zone.hexes.values()) if(h.isWalkable){
     const p={q:h.q-input.origin.q,r:h.r-input.origin.r};
-    terrain[key(p)]=h.movementCost>=2?10:5;
+    costs[key(p)]=h.movementCost>=2?10:5;
     cells.push(p);
   }
-  requireRule(terrain["0,0"],"Invalid entry hex");
+  const terrain=entryComponent(costs);
   const occupied=new Set(["0,0"]);
   function spawn(preferred:Hex){
-    const available=cells.filter(h=>!occupied.has(key(h)));
+    const available=cells.filter(h=>terrain[key(h)]&&!occupied.has(key(h)));
     const p=available.sort((a,b)=>hexDistance(a,preferred)-hexDistance(b,preferred))[0];
     requireRule(p,"No free cell");
     occupied.add(key(p));
@@ -110,7 +127,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       const {stable,successes,failures,dead}=p.fallen;
       deathSaves[p.id]={stable,successes,failures,dead:!!dead||failures>=3};
     }
-    partyResources[p.id]={used:p.used??{},wind:!!p.wind};
+    partyResources[p.id]={used:{...p.used},wind:!!p.wind};
     const npc=NPC_CLASS_TEMPLATES[p.class.toLowerCase()];
     const dex=npc?getScaledAbilityScores(npc.baseStats,npc.primaryAbility,p.level).dex:10;
     return add(p.id,template.name,"companion",dex,spawn({q:i%2?1:-1,r:i<2?-1:1}),Math.min(p.currentHp,p.maxHp),p.maxHp);
@@ -126,7 +143,7 @@ export function createBattle(hero:Character,input:Setup,die:Die){
       .map(h=>({q:h.q-input.origin.q,r:h.r-input.origin.r,radius:4}));
     sight.dark={playerRange,lights};
   }
-  const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:input.resources,id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
+  const battle:Battle={sight,speed:walkingSpeed(hero,input.rules.edition),deathSaves,resources:structuredClone(input.resources),id:randomUUID(),partyResources,salt:input.salt,levels:input.levels,quest:input.quest,zone:input.zone,encounter:input.encounter,origin:input.origin,
     mapRevision:createHash("sha256").update(JSON.stringify({terrain,sight})).digest("hex"),rules:input.rules,revision:0,
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
@@ -139,20 +156,50 @@ export function createBattle(hero:Character,input:Setup,die:Die){
   return {battle,terrain,events:roller.events};
 }
 
-// Mutate a transaction-local snapshot. The caller commits it and the receipt together.
+// Restore nested frames in place so references held by a simulation stay live.
+// Battle snapshots contain only JSON objects, arrays and scalar values.
+function restoreFrame(target:object,source:object){
+  const live=target as Record<string,unknown>,saved=source as Record<string,unknown>;
+  for(const key of Object.keys(live))if(!Object.hasOwn(saved,key))delete live[key];
+  for(const [key,value] of Object.entries(saved)){
+    const current=live[key];
+    if(value===current)continue;
+    if(value&&current&&typeof value==="object"&&typeof current==="object"&&Array.isArray(value)===Array.isArray(current))
+      restoreFrame(current,value);
+    else live[key]=value;
+  }
+  if(Array.isArray(target)&&Array.isArray(source))target.length=source.length;
+}
+
+// In-memory simulations need the same rollback guarantee as database callers.
+// Keep successful object identities for consumers holding actor references.
 export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
+  const before=structuredClone(b);
+  const sheetState={...hero,spells:structuredClone(hero.spells),inventory:structuredClone(hero.inventory)};
+  try{
+    const receipt=applyCommand(b,terrain,sheetState,c,die);
+    hero.spells=sheetState.spells;
+    if(c.kind==="drink")hero.inventory=sheetState.inventory;
+    return receipt;
+  }catch(error){
+    restoreFrame(b,before);
+    throw error;
+  }
+}
+
+function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Command,die:Die):Receipt{
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   const f=b.frame;
   let events:Trace=[],strike:StrikeResult|undefined;
   const log=(message:string)=>events.push({kind:"effect",message});
   requireRule(b.phase!=="lost"&&b.phase!=="left"&&b.phase!=="won","Battle is closed");
-  requireRule(!b.smite||c.kind==="smite","Resolve Divine Smite first");
+  requireRule(!b.smite||c.kind==="smite"||c.kind==="leave","Resolve Divine Smite first");
   if(c.kind==="smite"){
     const r=createResolver(die,{...defaults,...b.rules});
     finishHit(hero,b,c.tier,r);
     events=r.events;
-  }else if(c.kind==="leave"){ b.phase="left";log("Party withdrew"); }
+  }else if(c.kind==="leave"){ delete b.smite;b.phase="left";log("Party withdrew"); }
   else if(c.kind==="release"){
     requireRule(b.grip,"No active hold");
     release(b,events,"released voluntarily");
@@ -242,8 +289,7 @@ export function advanceBattle(b:Battle,terrain:Record<string,number>,hero:Charac
         declareAttack(b,events);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
-        f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
-        if(f.focus?.spellName.toLowerCase()==="invisibility")delete f.focus;
+        reveal(b,f,hero.id);
         events.push(...strike.events);
       }
     }

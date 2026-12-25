@@ -35,10 +35,15 @@ export function registerBattles(app:Express,auth:RequestHandler){
         const [ledger]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
         if(init){
           if(ledger?.activeBattle)throw fail(409,"Resume the current encounter first.");
+          const [cleared]=await tx.select({id:battles.id}).from(battles).where(and(
+            eq(battles.characterId,characterId),
+            sql`${battles.state} @> ${JSON.stringify({phase:"won",quest:init.quest,zone:init.zone,
+              salt:init.salt,encounter:init.encounter})}::jsonb`)).limit(1);
+          if(cleared)throw fail(409,"This encounter was already cleared on this expedition.");
           init.resources=ledger?.resources??init.resources??{wind:false,rages:0,lay:0};
           const {battle,terrain,events}=createBattle(hero,init,die);
           await tx.insert(battles).values({id:battle.id,characterId,state:battle,terrain});
-          const update={resources:init.resources,activeBattle:battle.id};
+          const update={resources:init.resources,activeBattle:battle.id,lastRequest:null,lastLong:null};
           await tx.insert(innRecovery).values({characterId,...update})
             .onConflictDoUpdate({target:innRecovery.characterId,set:update});
           const result={battle,events,checkpoint:init.checkpoint};
@@ -51,13 +56,13 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(!row) throw fail(404,"Encounter unavailable");
         if(ledger&&ledger.activeBattle!==battleId)throw fail(409,"Encounter superseded");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
+        const bookBefore=JSON.stringify(hero.spells);
         const result=advanceBattle(row.state,row.terrain,hero,cmd.command,die);
         if(cmd.command.kind==="drink"){
           await tx.update(characters).set({inventory:hero.inventory}).where(eq(characters.id,characterId));
-        }else if(cmd.command.kind==="cast"||
-          cmd.command.kind==="step"&&!cmd.command.item||
-          cmd.command.kind==="smite"&&cmd.command.tier||
-          cmd.command.kind==="react"&&cmd.command.choice==="shield"){
+        }
+        // Persist any change to the spellbook, including reaction and item paths.
+        if(JSON.stringify(hero.spells)!==bookBefore){
           await tx.update(characters).set({spells:hero.spells}).where(eq(characters.id,characterId));
         }
         if(result.phase==="won")await settleVictory(tx,hero,row.state);
@@ -102,6 +107,17 @@ export function registerBattles(app:Express,auth:RequestHandler){
       if(!row) throw fail(404,"Encounter unavailable");
       const since=Number(req.query.after??-1);
       if(!Number.isSafeInteger(since)) throw fail(400,"Invalid revision");
+      if(req.query.resume==="1"){
+        // Retrieve the original checkpoint and recent traces, without transferring
+        // the first hundred full snapshots or losing the end of long fights.
+        const [opening]=await db.select({checkpoint:sql<string|null>`${journal.result}->>'checkpoint'`})
+          .from(journal).where(and(eq(journal.battleId,row.state.id),eq(journal.revision,0)));
+        const tail=await db.select({events:sql<unknown[]>`${journal.result}->'events'`}).from(journal)
+          .where(and(eq(journal.battleId,row.state.id),sql`${journal.revision} <= ${row.state.revision}`))
+          .orderBy(desc(journal.revision)).limit(32);
+        return void res.set("Cache-Control","no-store").json({battle:row.state,checkpoint:opening?.checkpoint,
+          events:tail.reverse().flatMap(item=>item.events??[]).slice(-18)});
+      }
       const history=await db.select({revision:journal.revision,action:journal.action,result:journal.result})
         .from(journal).where(and(eq(journal.battleId,row.state.id),gt(journal.revision,since)))
         .orderBy(asc(journal.revision)).limit(100);

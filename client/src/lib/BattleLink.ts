@@ -34,12 +34,11 @@ export class BattleLink {
   }
   static async resume(hero:string,id:string){
     const path="/api/threshold/"+hero+"/battles/"+id;
-    const response=await fetch(path,{cache:"no-store",signal:AbortSignal.timeout(10000)});
+    const response=await fetch(path+"?resume=1",{cache:"no-store",signal:AbortSignal.timeout(10000)});
     if(!response.ok) throw Error("Encounter unavailable");
-    const {battle,history}=await response.json();
+    const {battle,checkpoint,events}=await response.json();
     if(["left","won","lost"].includes(battle.phase)||!battle.salt) throw Error("This encounter has ended");
-    return new BattleLink(path,{battle,checkpoint:history[0]?.result?.checkpoint,
-      events:history.flatMap((e:{result:Started})=>e.result.events).slice(-18)});
+    return new BattleLink(path,{battle,checkpoint,events});
   }
   private async send(command:Command){
     const body=this.retry&&JSON.stringify(command)===JSON.stringify(this.retry.command)?

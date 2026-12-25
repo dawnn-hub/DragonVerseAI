@@ -6,7 +6,7 @@ import {attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {coverBetween} from "@shared/rulesEngine/cover";
-import {onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -161,7 +161,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
 function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,passed=false){
   for(let i=0;i<path.length;i++){
     if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
-    companionReactions(b,a,path[i],heroActor(b),r);
+    companionReactions(b,a,path[i],heroActor(b),r,hero.id);
     if(!a.currentHp)return;
     const prior=a.position;
     a.position=path[i];
@@ -216,7 +216,7 @@ function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:Engine,ha
   if(f.focus&&!r.concentration(f.focus.spellName,hit.total,f.hp,calculateSavingThrow(hero,"con"),conditions)){
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
-    f.conditions=f.conditions.filter(s=>s.id!==key);
+    f.conditions=f.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     for(const enemy of [...f.enemies,...f.party]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
   }
@@ -237,6 +237,7 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     const held=a.conditions.find(c=>c.id==="hold_person");
     if(held&&r.save(m.name,"wis",m.savingThrows?.wis??getAbilityMod(m.abilityScores.wis),held.saveDC??10,a.conditions)){
       a.conditions=a.conditions.filter(c=>c!==held);
+      expireFocus(b,hero.id);
     }
     return;
   }
@@ -374,6 +375,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
       .sort((x,y)=>x.currentHp/max(x)-y.currentHp/max(y))[0];
     if(ally){
       spend(tier);
+      reveal(b,a,hero.id,false);
       const healing=r.roll(npc.name+" · Healing Word → "+nameOf(b,ally),4,tier*(b.rules.edition==="2024"?2:1),Math.min(5,3+Math.floor(npc.level/4)));
       ally.currentHp=Math.min(max(ally),ally.currentHp+healing.total);
       if(b.deathSaves)delete b.deathSaves[ally.id];
@@ -422,16 +424,19 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
     let critical=false;
     if(cls==="cleric"){
       if(!seen){effect(r,npc.name+" cannot see "+def.name);return;}
+      reveal(b,a,hero.id,false);
       // Sacred Flame ignores partial cover.
       if(r.save(def.name,"dex",monster.savingThrows?.dex??getAbilityMod(monster.abilityScores.dex),8+weapon.toHit,t.conditions))continue;
     }else if(cls==="wizard"&&tier&&seen&&(monster.damageImmunities.includes("fire")||t.currentHp<=9)){
       spend(tier);
+      reveal(b,a,hero.id,false);
       parts[0]={name:npc.name+" · Magic Missile",type:"force",magic:true,dice:(tier+2)+"d4+"+(tier+2)};
     }else{
       const vision=attackVision(b,a,t);
       const attack=r.attack({...vision,parry:ranged?undefined:vision.parry,actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close,cover,
-        mods:[{name:"Attack",value:weapon.toHit},...(b.boss?.warCry?[{name:"War Cry",value:2}]:[])],attacker:a.conditions,defender:t.conditions,
+        mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
         advantages:[...consumeHelp(b,a.id,t.id),...(ranged?[]:flank(b,a,t,allies))],disadvantages:ranged&&f.enemies.some(e=>threatens(b,e,a))?["close range"]:[]});
+      reveal(b,a,hero.id);
       if(!attack.hit)continue;
       critical=attack.critical;
       if(cls==="rogue"&&!sneak&&attack.mode!=="low"&&(attack.mode==="high"||allies.some(x=>
@@ -467,7 +472,8 @@ export function encounterBoss(b:Battle,map:Terrain,hero:Character,r:Engine){
     },
     damage:(t,name,dice,type,half)=>{
       const pc=t.id==="player"?hero:profile(b,t);
-      if(name==="Chain Lightning"&&pc.level>=7&&["rogue","monk"].includes(pc.class.toLowerCase())&&
+      const levels=t.id==="player"?resolveCharacter(hero).levels:{[pc.class.toLowerCase()]:pc.level};
+      if(name==="Chain Lightning"&&(levels.rogue>=7||levels.monk>=7)&&
         (b.rules.edition==="2014"||!cannotAct(active(t.conditions)))){
         effect(r,pc.name+" · Evasion");
         if(half)return;
@@ -522,6 +528,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
         f.casts=history;
       }
       hero.spells={...book,slotsUsed:consumeSpellSlot(used,p.shield)};
+      reveal(b,f,hero.id,false);
       f.conditions.push(tag("shield"));b.reacted=true;
       r.events.push({kind:"reaction",message:"Shield · level "+p.shield+" slot · AC "+p.ac+" → "+(p.ac+5)+" · MISS"});
     }else{
@@ -555,8 +562,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const ending=actor.type==="player"?heroActor(b):f.party.find(x=>x.id===actor.id);
     if(ending)expireBossEffects(ending);
     boss?.phases();
-    if(actor.id===b.boss?.id)delete b.boss.warCry;
-    else if(actor.isActive&&!defeated(b))boss?.legendary();
+    if(actor.id!==b.boss?.id&&actor.isActive&&!defeated(b))boss?.legendary();
     if(b.pending)return r.events;
   }else if(b.boss)delete b.boss.interrupt;
   actor.hasActed=true;
@@ -570,6 +576,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     b.round++;
     for(const t of order.combatants)t.hasActed=false;
   }
+  if(b.boss&&order.combatants[order.currentIndex].id===b.boss.id)delete b.boss.warCry;
   boss?.beforeTurn();
   if(defeated(b)){b.phase="lost";return r.events;}
   if(order.combatants[order.currentIndex].type==="player"){
@@ -581,8 +588,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     f.conditions=tick(f.conditions);
     for(const e of [...f.enemies,...f.party])e.conditions=tick(e.conditions);
     if(f.raging){f.rageTurns=Math.max(0,(f.rageTurns??1)-1);f.raging=!!f.rageTurns&&!!f.hp;}
-    const focus=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
-    if(focus&&![...f.conditions,...[...f.enemies,...f.party].flatMap(x=>x.conditions)].some(x=>x.id===focus))delete f.focus;
+    expireFocus(b,hero.id);
     if(b.rules.edition==="2014"&&f.hp>0&&2*f.hp<=b.maxHp){
       const sheet=resolveCharacter(hero);
       if(sheet.champion&&sheet.levels.fighter>=18){

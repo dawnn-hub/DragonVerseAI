@@ -3579,3 +3579,11 @@ export const innRecovery=pgTable("inn_recovery",{
   lastLong:boolean("last_long"),
   activeBattle:varchar("active_battle"),
 });
+
+// Keep only the request fingerprint here. A late retry must never reapply
+// elapsed time or restore a hero's old pool after a later rest or encounter.
+export const innRestRequests=pgTable("inn_rest_requests",{
+  key:text("key").primaryKey(),
+  characterId:varchar("character_id").notNull().references(()=>characters.id,{onDelete:"cascade"}),
+  fingerprint:text("fingerprint").notNull(),
+});

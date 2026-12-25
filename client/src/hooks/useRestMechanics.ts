@@ -15,6 +15,7 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
   checkRest:(long:boolean)=>string|undefined;
 }) {
   const pending = useRef(false);
+  const retry=useRef<{id:string;long:boolean;body:string}|null>(null);
   const rest = async (long: boolean) => {
     if (!character || pending.current) return;
     const reason=checkRest(long);
@@ -25,11 +26,15 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
     pending.current = true;
     try {
       const restoreSlots = long || character.class.toLowerCase() === "warlock";
+      if(retry.current?.id!==character.id||retry.current.long!==long){
+        retry.current={id:character.id,long,body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources})};
+      }
       const response=await fetch(`/api/threshold/${character.id}/rest`,{
         method:"POST",credentials:"include",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources})
+        body:retry.current.body,signal:AbortSignal.timeout(15000)
       });
       const result=await response.json();
+      if(response.status<500)retry.current=null;
       if(!response.ok){
         toast({title:"Unable to rest",description:result.message,variant:"destructive"});
         return;

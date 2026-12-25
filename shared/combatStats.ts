@@ -302,6 +302,22 @@ export function calculateAC(character: Character): number {
 }
 
 // Calculate attack bonus for a weapon
+// Sheet previews, normal attacks and reactions use the same weapon category.
+// A thrown melee weapon remains a melee weapon even when used at range.
+export function weaponProfile(weapon: EquipmentItem | null){
+  const baseName=getBaseWeaponType(weapon?.name??"");
+  const base=SRD_WEAPONS.find(w=>w.name?.toLowerCase()===baseName);
+  const tags=[weapon?.name,weapon?.properties,weapon?.description,weapon?.range,base?.properties].join(" ").toLowerCase();
+  const thrown=/\bthrown\b/.test(tags);
+  const ranged=baseName==="dart"||baseName==="net"||/ammunition/.test(tags)||
+    (!thrown&&/bow|sling|blowgun|dart|ranged/.test(tags));
+  const range=tags.match(/(\d+)\s*\/\s*(\d+)/);
+  const item=weapon as (EquipmentItem & {rangeNormal?:number;rangeLong?:number})|null;
+  const normal=range?Number(range[1]):item?.rangeNormal??base?.rangeNormal??(thrown?20:80);
+  const far=range?Number(range[2]):item?.rangeLong??base?.rangeLong??(thrown?60:320);
+  return {tags,ranged,thrown,normal,far};
+}
+
 export function weaponModifiers(character: Character, weapon: EquipmentItem | null, isRanged=false) { 
   const sheet=resolveCharacter(character);
   character=sheet.hero;
@@ -318,16 +334,11 @@ export function weaponModifiers(character: Character, weapon: EquipmentItem | nu
     // Known finesse weapons by name
     weaponName.includes('rapier') || weaponName.includes('dagger') || 
     weaponName.includes('shortsword') || weaponName.includes('scimitar') ||
-    weaponName.includes('whip');
+    weaponName.includes('whip') || weaponName.includes('dart');
   
-  if (isRanged || (isFinesse && getAbilityMod(character.dex) > getAbilityMod(character.str))) {
-    abilityMod = getAbilityMod(character.dex);
-  } else {
-    abilityMod = getAbilityMod(character.str);
-  }
-  
-  const ability = isRanged || (isFinesse && character.dex>character.str) ? "DEX" : "STR";
-  
+  const ability = (isRanged&&!isFinesse)||(isFinesse&&character.dex>character.str) ? "DEX" : "STR";
+  abilityMod=getAbilityMod(ability==="DEX"?character.dex:character.str);
+
   // Add proficiency if proficient with weapon (PHB rules)
   const classLower = character.class.toLowerCase();
   const weaponType = weapon?.weaponType?.toLowerCase() || '';
@@ -412,7 +423,11 @@ export function weaponModifiers(character: Character, weapon: EquipmentItem | nu
   const attack=[...base,{name:"Proficiency",value:isProficient?proficiencyBonus:0},
     {name:"Weapon",value:weapon?.attackBonus??0},
     {name:"Archery",value:isRanged&&style==="archery"?2:0}];
+  const item=weapon as (EquipmentItem & {damageBonus?:number;modifiers?:{damageBonus?:number}})|null;
+  const itemDamage=item?.damageBonus??item?.modifiers?.damageBonus;
   const damage=[...base];
+  if(itemDamage&&Number.isSafeInteger(itemDamage)&&(!item?.requiresAttunement||item.attuned))
+    damage.push({name:"Weapon",value:itemDamage});
   if(weapon && style==="dueling" && !isRanged && !/two.handed|greatsword|greataxe|maul|glaive|halberd|pike/.test(weaponProps+" "+weaponDesc+" "+weaponName)
     && !(character.inventory as EquipmentItem[]|null)?.some(i=>i.equipped && i.category==="weapon" && i.name!==weapon.name))
     damage.push({name:"Dueling",value:2});
@@ -556,7 +571,7 @@ export function getWeaponDamage(weapon: EquipmentItem | null, character: Charact
   // Check for explicit damage property (from schema.ts EquipmentItem)
   if (weapon.damage) {
     // Clean up damage string - remove ability modifier suffixes like "+STR"
-    const cleanDamage = weapon.damage.replace(/\+\w+/g, '').trim();
+    const cleanDamage = weapon.damage.replace(/\s*\+\s*(?:str|dex|con|int|wis|cha)\b/gi, '').trim();
     return cleanDamage || weapon.damage;
   }
   
@@ -812,7 +827,7 @@ export function getCharacterCombatStats(character: Character): CharacterCombatSt
   character=sheet.hero;
   const equipment = character.equipment as EquipmentSlots | null;
   const mainWeapon = sheet.weapon;
-  const ranged=/bow|dart|sling|ammunition|ranged/i.test([mainWeapon?.name,mainWeapon?.properties,mainWeapon?.description].join(" "));
+  const {ranged}=weaponProfile(mainWeapon);
   
   const speed = walkingSpeed(character);
 

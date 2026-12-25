@@ -1,12 +1,13 @@
 import type {Express,RequestHandler} from "express";
 import {and,eq} from "drizzle-orm";
 import {z} from "zod";
-import {characters,innRecovery} from "@shared/schema";
+import {characters,innRecovery,innRestRequests} from "@shared/schema";
 import {setup} from "@shared/rulesEngine/battle";
 import {recoverAbilities} from "@shared/rulesEngine/abilities";
 import {restWindow} from "@shared/expedition";
 import {GAME_TIME_SCALE} from "@shared/gameTime";
-import {getSpellSlots} from "@shared/spellcasting";
+import {spellBudget} from "@shared/rulesEngine/casting";
+import {createHash} from "node:crypto";
 import {db} from "./storage";
 
 const request=z.object({
@@ -36,6 +37,11 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         if(!hero)return {status:404,message:"Character unavailable"};
         const [saved]=await tx.select().from(innRecovery).where(eq(innRecovery.characterId,characterId));
         if(saved?.activeBattle)return {status:409,message:"Finish the encounter first."};
+        const key=JSON.stringify([characterId,requestId]);
+        const fingerprint=createHash("sha256").update(JSON.stringify(parsed.data)).digest("hex");
+        const [previous]=await tx.select().from(innRestRequests).where(eq(innRestRequests.key,key));
+        if(previous&&previous.fingerprint!==fingerprint)return {status:409,message:"Rest request changed"};
+        if(previous&&saved?.lastRequest!==requestId)return {status:409,message:"Rest already superseded"};
         if(saved?.lastRequest===requestId){
           if(saved.lastLong!==long)return {status:409,message:"Rest request changed"};
           return {status:200,resources:saved.resources,clock:saved.clock};
@@ -43,11 +49,13 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
         const {waitMinutes,...clock}=restWindow(saved?.clock??{},long,Date.now()*GAME_TIME_SCALE);
         if(waitMinutes)return {status:409,message:"Wait "+waitMinutes+" more game minutes before a long rest."};
         const recovered=recoverAbilities(saved?.resources??resources??{},long,edition);
+        await tx.insert(innRestRequests).values({key,characterId,fingerprint});
         const update={resources:recovered,clock,lastRequest:requestId,lastLong:long};
         await tx.insert(innRecovery).values({characterId,...update})
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         if(long||hero.class.toLowerCase()==="warlock"){
-          const spells={...hero.spells as object,slotsMax:getSpellSlots(hero.class,hero.level),slotsUsed:{}};
+          const {book,max}=spellBudget(hero);
+          const spells={...book,slotsMax:max,slotsUsed:{}};
           await tx.update(characters).set({spells}).where(eq(characters.id,characterId));
         }
         return {status:200,resources:recovered,clock};

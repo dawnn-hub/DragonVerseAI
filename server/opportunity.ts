@@ -1,3 +1,4 @@
+import {SPELL_TO_BUFF_MAP} from "@shared/data/buffRegistry";
 import {attackVision,observer,sees} from "./battleVision";
 import {monsterDamage} from "./monsterDamage";
 import {consumeHelp} from "./firstAid";
@@ -15,6 +16,21 @@ import type {Character} from "@shared/schema";
 
 type Actor=Frame["party"][number];
 type Engine=ReturnType<typeof createResolver>;
+
+// End concentration as soon as its final effect is gone. Waiting until the
+// next player turn would force unnecessary saves during the same interrupt.
+export function expireFocus(b:Battle,source:string){
+  const f=b.frame,id=f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+  if(id&&![f,...f.party,...f.enemies].some(a=>a.conditions.some(c=>c.id===id&&c.source===source&&c.duration!==0)))
+    delete f.focus;
+}
+
+// Called after the roll so an unseen attacker still benefits on the first hit.
+// Spells without attack rolls reveal the caster without spending True Strike.
+export function reveal(b:Battle,actor:Actor|Frame,source:string,attack=true){
+  actor.conditions=actor.conditions.filter(c=>c.id!=="invisibility"&&(!attack||c.id!=="true_strike"));
+  expireFocus(b,source);
+}
 
 function canSeeAndReact(b:Battle,a:Actor,mover:Actor){
   if(!a.currentHp||b.spentReactions?.includes(a.id)||coverBetween(b,a.position,mover.position)==="total")return false;
@@ -73,12 +89,12 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     allies:f.party.filter(x=>x.currentHp&&!cannotAct(active(x.conditions))).map(x=>x.position),
     hostiles:[],enemy:{...def,...a,specialResistances:[]}},die,false,true,requirePath(b,b.position,a.position),monsterDamage(b,a),{...attackVision(b,observer(b),a),reckless:b.reckless==="active"});
   b.reacted=true;
-  f.conditions=f.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
+  reveal(b,f,hero.id);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
 }
 
-export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine){
+export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine,source:string){
   for(const a of b.frame.party){
     if(!mover.currentHp||!canSeeAndReact(b,a,mover)||!leaving(a,mover,next,5))continue;
     const npc=innParty(b.levels[0]).find(n=>"companion-"+n.id===a.id)!;
@@ -93,7 +109,7 @@ export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:
     r.events.push({kind:"reaction",message:npc.name+" · Opportunity attack"});
     const attack=r.attack({...attackVision(b,a,mover),actor:npc.name,target:def.name,weapon:weapon.name,ac:def.ac,close:true,
       mods:[{name:"Attack",value:weapon.toHit}],advantages:consumeHelp(b,a.id,mover.id),attacker:a.conditions,defender:mover.conditions});
-    a.conditions=a.conditions.filter(s=>s.id!=="invisibility"&&s.id!=="true_strike");
+    reveal(b,a,source);
     if(!attack.hit)continue;
     const type=damageType(weapon.name);
     const parts:Part[]=[{name:weapon.name,type,dice:weapon.damage}];

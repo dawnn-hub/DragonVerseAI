@@ -93,9 +93,10 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     if(!defenderSees)good.push("unseen attacker");
     if(!attackerSees)bad.push("unseen target");
     for(const key of ["prone","restrained","poisoned","frightened","disoriented"]) if(own.has(key)) bad.push(key);
-    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious","faerie_fire"]) if(target.has(key)) good.push(key);
+    for(const key of ["restrained","stunned","paralyzed","hold_person","petrified","unconscious"]) if(target.has(key)) good.push(key);
+    if(target.has("faerie_fire")&&attackerSees) good.push("faerie fire");
     if(target.has("prone")) (a.close?good:bad).push("prone target");
-    if(target.has("blur")) bad.push("blur");
+    if(target.has("blur")&&attackerSees) bad.push("blur");
     if(target.has("dodge")&&!cannotAct(target)&&defenderSees&&!target.has("restrained")&&!target.has("grappled")) bad.push("dodge");
     if(own.has("true_strike")) good.push("true strike");
     const title=a.actor+" · "+a.weapon+" → "+a.target;
@@ -152,15 +153,22 @@ export function createResolver(die:Die, rules:Rules=defaults) {
       vulnerabilities.push(...(effects?.vulnerabilities??[]));
     }
     if(ids.has("petrified")) resistances.push(...DAMAGE_TYPES);
+    // Round once per damage type unless a defense distinguishes its sources.
+    function resolve(packet:{type:DamageTypeId;amount:number;isMagical:boolean}){
+      return resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],
+        vulnerabilities as DamageTypeId[],defense.specialResistances);
+    }
     const groups=new Map<string,{type:DamageTypeId;amount:number;isMagical:boolean}>();
     parts.forEach((p,i)=>{
       const type=damageType(p.type) as DamageTypeId;
-      const key=type+(p.magic?" magic":"");
+      const profile=resolve({type,amount:0,isMagical:!!p.magic});
+      const key=type+" "+(profile.modifierReason??"normal");
       const packet=groups.get(key)??{type,amount:0,isMagical:!!p.magic};
       const parsed=p.dice.trim().match(/^(?:(\d*)d(\d+)|([+-]?\d+))(?:\s*([+-])\s*(\d+))?/i);
-      if(!parsed) throw Error("Unsupported damage expression "+p.dice);
+      if(!parsed) throw new RangeError("Unsupported damage expression "+p.dice);
       const flat=i===0?(options.flat??[]).filter(m=>m.value):[];
       const bonus=Number(parsed[3]??0)+(parsed[4]==="-"?-1:1)*Number(parsed[5]??0)+flat.reduce((n,m)=>n+m.value,0);
+      if(!Number.isSafeInteger(bonus))throw new RangeError("Invalid damage modifier");
       const name=[p.name,...flat.map(m=>m.name+" "+signed(m.value))].join(" · ");
       if(parsed[2]){
         const sides=+parsed[2],extra=i===0&&options.critical?(options.savage??0)+(options.brutal??0):0;
@@ -185,7 +193,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
         packet.amount=Math.floor(packet.amount/2);
         events.push({kind:"reaction",message:"Uncanny Dodge halves "+packet.type+" to "+packet.amount});
       }
-      const result=resolveDamage({...packet,source:"combat"},resistances as DamageTypeId[],immunities as DamageTypeId[],vulnerabilities as DamageTypeId[],defense.specialResistances);
+      const result=resolve(packet);
       if(result.finalAmount>0)options.onDamage?.(packet.type);
       total+=result.finalAmount;
       events.push({kind:"damage",message:packet.type+" "+packet.amount+(options.half?" after save":"")+" · "+(result.modifierReason??"normal")+" → "+result.finalAmount});
