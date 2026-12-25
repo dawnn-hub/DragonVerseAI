@@ -50,7 +50,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("moveZone"),to:pos}).strict(),
   z.object({kind:z.literal("dropFocus")}).strict(),
   z.object({kind:z.literal("completeCast")}).strict(),
-  z.object({kind:z.literal("cast"),spell:id,keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
+  z.object({kind:z.literal("cast"),spell:id,restore:z.object({id,name:id,source:z.string().max(200)}).strict().optional(),keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
   z.object({kind:z.literal("drink"),name:id}).strict(),

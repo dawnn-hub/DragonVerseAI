@@ -64,6 +64,8 @@ export function registerBattles(app:Express,auth:RequestHandler){
         if(ledger&&ledger.activeBattle!==battleId)throw fail(409,"Encounter superseded");
         if(cmd.revision!==row.state.revision) throw fail(409,"Battle changed in another session");
         if(cmd.command.kind==="cast"||cmd.command.kind==="readySpell")await lookupSpellClasses(tx,hero,cmd.command.spell);
+        if(cmd.command.kind==="feature"&&cmd.command.id.startsWith("restore:")&&row.state.rules.edition==="2014")
+          await lookupSpellClasses(tx,hero,"Lesser Restoration");
         if(cmd.command.kind==="feature"&&cmd.command.id.startsWith("divine:spare:")&&row.state.rules.edition==="2014")
           await lookupSpellClasses(tx,hero,"Spare the Dying");
         if(cmd.command.kind==="opportunity"&&cmd.command.choice==="cast"&&cmd.command.spell)

@@ -89,3 +89,88 @@ test("the generated socket determines surprise before initiative, with no player
   }
   assert.deepEqual(patterns,new Set(["pack","ambush"]));
 });
+
+const road=Object.fromEntries(Array.from({length:23},(_,i)=>[i+",0",5]));
+function skirmish(type,q,hp,pc=hero){
+  const b=fixture(type),a=b.frame.enemies[0];
+  Object.assign(b.monsters[0],{name:type==="orc"?"Orc":"Goblin",maxHp:type==="orc"?15:7});
+  a.position.q=q;
+  a.currentHp=hp;
+  const run=(c,face=1)=>advanceBattle(b,road,pc,typeof c==="string"?{kind:c}:c,s=>Math.min(s,face)).events;
+  return {b,a,run};
+}
+test("Orc Aggressive permits another speed of closing movement, preserving its attack after a readied shot",()=>{
+  const pc={...archer(),classFeatures:{feats:["Sentinel"]}};
+  const {b,a,run}=skirmish("orc",13,15,pc);
+  run({kind:"ready",range:10});
+  run("end");
+  const events=run("advance");
+  assert.equal(events.filter(e=>e.message?.includes("Aggressive")).length,1);
+  assert.equal(a.position.q,2);
+  assert.equal(b.opportunity.movementSpent,55);
+  const saved=JSON.parse(JSON.stringify({b,pc}));
+  const c={kind:"opportunity",choice:"strike"};
+  const resumed=run(c,11);
+  assert.ok(a.currentHp>0&&a.currentHp<15);
+  assert.deepEqual(advanceBattle(saved.b,road,saved.pc,c,s=>Math.min(11,s)).events,resumed);
+  assert.ok(resumed.some(e=>e.message?.includes("Greataxe")));
+  assert.ok(!resumed.some(e=>e.message?.match(/Aggressive|Sentinel/)));
+  assert.equal(a.position.q,1);
+  assert.ok(!b.effects?.aggressive);
+  assert.equal(pc.inventory[1].quantity,1);
+});
+test("Aggressive uses current walking speed, visible enemies and only a free bonus action",()=>{
+  for(const [mode,expected,bonus] of [["normal",2,true],["prone",5,true],["ray_of_frost",6,true],
+    ["invisible",8,false],["slow",11,false],["restrained",14,false],["preview",8,false]]){
+    const {b,a,run}=skirmish("orc",14,15);
+    run("end");
+    if(mode==="preview")b.rules.edition="2024";
+    else if(mode==="invisible")b.frame.conditions.push({id:"invisibility",name:"Invisible",source:"pc",duration:10});
+    else if(mode!=="normal")a.conditions.push({id:mode,name:mode,source:"pc",duration:3});
+    const events=run("advance");
+    assert.equal(a.position.q,expected,mode);
+    assert.equal(events.some(e=>e.message?.includes("Aggressive")),bonus,mode);
+    assert.ok(events.some(e=>e.message?.includes("Javelin")),mode);
+  }
+});
+test("an injured goblin disengages and shoots unless movement, sight or its bonus action is lost",()=>{
+  for(const mode of ["normal","slow","blind","healthy","preview","wall","companion"]){
+    const {b,a,run}=skirmish("goblin",1,mode==="healthy"?7:3);
+    if(mode==="preview")b.rules.edition="2024";
+    if(mode==="companion"){
+      b.initiative.combatants.push({id:"companion-thrain-ironforge",type:"companion",name:"Thrain",initiative:4,isActive:true});
+      b.frame.party.push({id:"companion-thrain-ironforge",position:{q:0,r:1},currentHp:30,conditions:[],temporaryHp:0});
+    }
+    if(mode==="wall"){
+      b.frame.focus={spellName:"wall of force",spellLevel:5,roundsCast:0};
+      b.spellZone={name:"wall of force",tier:5,center:{q:4,r:0},rounds:10,dc:14,entered:[]};
+    }
+    if(mode==="slow"||mode==="blind")a.conditions.push({id:mode==="blind"?"blinded":"slow",name:mode,source:"pc",duration:3});
+    run("end");
+    const events=run("advance");
+    const withdraw=mode==="normal"||mode==="companion";
+    assert.equal(a.position.q,withdraw?2:1,mode);
+    assert.equal(events.some(e=>e.message?.includes("Nimble Escape")),withdraw,mode);
+    assert.ok(events.some(e=>e.message?.includes(withdraw?"Shortbow":"Scimitar")),mode);
+    assert.ok(!b.opportunity&&!b.spentReactions?.length&&!b.effects?.nimbleEscape);
+  }
+});
+test("Sentinel ignores Nimble Escape and only a hit stops departure, even when damage is immune",()=>{
+  for(const mode of ["hit","pass","miss","wolf"]){
+    const pc={...hero,classFeatures:{feats:["Sentinel"]}};
+    const {b,a,run}=skirmish("goblin",1,3,pc);
+    b.monsters[0].immunities=["nonmagical","piercing","bludgeoning"];
+    if(mode==="wolf")b.wild={form:"wolf",hp:11,maxHp:11,saves:{}};
+    run("end");run("advance");
+    assert.ok(b.opportunity&&!b.opportunity.readied&&b.effects.nimbleEscape);
+    const saved=JSON.parse(JSON.stringify(b));
+    const c={kind:"opportunity",choice:mode==="pass"?"pass":"strike"};
+    const events=advanceBattle(saved,road,pc,c,s=>Math.min(mode==="miss"?1:14,s)).events;
+    const stopped=mode==="hit"||mode==="wolf";
+    assert.equal(saved.frame.enemies[0].currentHp,3);
+    assert.equal(saved.frame.enemies[0].position.q,stopped?1:2,mode);
+    assert.equal(events.some(e=>e.message?.includes("Sentinel")),stopped,mode);
+    assert.ok(events.some(e=>e.message?.includes(stopped?"Scimitar":"Shortbow")),mode);
+    assert.ok(!saved.effects?.nimbleEscape);
+  }
+});

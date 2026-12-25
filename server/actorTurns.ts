@@ -1,3 +1,4 @@
+import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
 import {mobileDash,charmedBy} from "@shared/rulesEngine/battle";
 import {deflectMissile,missileOptions} from "./deflect";
@@ -162,7 +163,7 @@ export function defenses(b:Battle,hero:Character){
   const sheet=resolveCharacter(hero);
   const alert=b.rules.edition==="2024"||f.hp>0&&sheet.feats.has("alert");
   const conditions=alert?f.conditions.filter(c=>c.id!=="surprised"):f.conditions;
-  return [...conditions,...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
+  return [...conditions,...(dualDefense(hero,b)?[tag("dual_wielder")]:[]),...(!b.wild&&untrainedArmor(hero,b.rules.edition)?[tag("armor_penalty")]:[]),
     ...(f.dodge&&currentSpeed(b)>0?[tag("dodge")]:[]),...(f.raging?[tag("rage")]:[])];
 }
 function pursuit(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string){
@@ -277,7 +278,12 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   const legacy=b.rules.edition==="2014";
   const m=MONSTER_REGISTRY[b.monsters.find(x=>x.id===a.id)!.template];
   const speed=walkSpeed(b,a,m.speed.walk)/(ids.has("slow")?2:1);
-  const budget=speed*(b.effects?.fleeing?2:1);
+  // The bonus choice is recorded once before departure. Recompute the
+  // available distance after an interrupt without spending the bonus twice.
+  const aggressive=legacy&&m.id==="orc"&&b.effects?.aggressive;
+  const escaped=legacy&&m.id==="goblin"&&b.effects?.nimbleEscape;
+  const mayProvoke=!escaped||resolveCharacter(hero).feats.has("sentinel");
+  const budget=speed*(b.effects?.fleeing||aggressive?2:1);
   // An opportunity bite interrupts the departure, not the attack action.
   // A saved Wild Shape reaction has already resolved before we get here.
   // Old saves lack distance paid. Don't invent a movement allowance for
@@ -297,11 +303,13 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
       b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
-    if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r)){
+    if(aggressive&&spent+cost>speed&&(!sees(b,a,t)||
+      hexDistance(path[i],t.position)>=hexDistance(a.position,t.position)))break;
+    if(mayProvoke&&!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r)){
       if(b.rules.edition==="2014"&&b.opportunity)b.opportunity.movementSpent=spent;
       return;
     }
-    companionReactions(b,a,path[i],heroActor(b),r,hero);
+    if(!escaped)companionReactions(b,a,path[i],heroActor(b),r,hero);
     if(!a.currentHp||cannotAct(active(a.conditions))||b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     // A mount or summoned wolf may have knocked this creature down again.
     if(legacy&&(!upright()||spent+cost>budget))break;
@@ -495,6 +503,47 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   if(!target)return;
   const inRange=m.attacks.some(w=>w.damage!=="0"&&distance(a,target)<=(w.reach??w.range.normal));
   const threatened=targets.some(x=>threatens(b,x,a));
+  const conditions=active(a.conditions);
+  const bonus=b.rules.edition==="2014"&&!holding&&speed>0&&!conditions.has("slow")&&
+    !conditions.has("restrained")&&!conditions.has("grappled");
+  if(bonus&&m.id==="orc"&&distance(a,target)>5&&sees(b,a,target)){
+    // Prefer a greataxe strike to throwing a javelin. The Inn spends
+    // regular movement first, then Aggressive only on closing steps.
+    const route=pursuit(b,map,a,target,speed+walk,hero.id);
+    const path=zonePath(b,a.id,route,map,speed+walk);
+    let cost=0;
+    const closing=path.every((p,i)=>{
+      cost+=map[key(p)];
+      return cost<=speed||hexDistance(p,target.position)<hexDistance(i?path[i-1]:a.position,target.position);
+    });
+    if(path.length&&closing&&hexDistance(path[path.length-1],target.position)<hexDistance(a.position,target.position)){
+      if(cost>speed){
+        (b.effects??={}).aggressive=1;
+        effect(r,m.name+" · Aggressive · bonus action");
+      }
+      moveEnemy(b,hero,a,target,path,r,map,spent);
+      return;
+    }
+  }
+  if(bonus&&m.id==="goblin"&&threatened&&a.currentHp*2<=m.hitPoints&&sees(b,a,target)){
+    // A badly wounded archer tries to put at least one clear hex between
+    // itself and every visible threat, retaining its action for the bow.
+    const occupied=[...partyTargets(b),...f.enemies].filter(x=>stillFighting(b,x)&&x.id!==a.id).map(x=>x.position);
+    const known=targets.filter(x=>sees(b,a,x));
+    const range=m.attacks.find(w=>w.range.type==="ranged")!.range.normal;
+    for(const cell of reachable(a.position,map,occupied,speed,(from,to)=>
+      crossesForce(b,from,to)||approachesFear(b,a,from,to,hero.id))){
+      const pos=cell.pos;
+      if(known.some(x=>hexDistance(x.position,pos)<=1)||hexDistance(pos,target.position)*5>range||
+        !sees(b,{...a,position:pos},target)||coverBetween(b,pos,target.position)==="total")continue;
+      const path=zonePath(b,a.id,cell.path,map,speed);
+      if(path.length!==cell.path.length)continue;
+      (b.effects??={}).nimbleEscape=1;
+      effect(r,m.name+" · Nimble Escape · bonus action Disengage");
+      moveEnemy(b,hero,a,target,path,r,map,spent);
+      return;
+    }
+  }
   const closeIn=threatened&&distance(a,target)>5&&m.attacks.some(w=>w.range.type==="melee");
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
   const steps=closeIn?pursuit(b,map,a,target,speed,hero.id):inRange&&!blocked(b,a,target)?[]:
@@ -950,6 +999,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const a=f.enemies.find(x=>x.id===choice.mover)!;
     const t=partyTargets(b).find(x=>x.id===choice.target)??heroActor(b);
     if(c.choice!=="cast"&&(c.spell!==undefined||c.tier!==undefined))throw new RangeError("Unexpected opportunity spell");
+    let stopped=false;
     if(choice.healing){
       if(c.choice==="cast"||b.rules.edition!=="2014")throw new RangeError("Invalid healing reaction");
       if(c.choice==="strike"){
@@ -963,7 +1013,11 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
         throw new RangeError("Readied action expired");
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
       else{
-        strikeLeavingEnemy(b,hero,a,r,die);
+        const hit=strikeLeavingEnemy(b,hero,a,r,die);
+        if(hit&&!choice.readied&&b.rules.edition==="2014"&&resolveCharacter(hero).feats.has("sentinel")){
+          stopped=true;
+          effect(r,"Sentinel · "+choice.name+" has zero speed for the rest of this turn");
+        }
         if(b.rules.edition==="2014"&&resolveCharacter(hero).levels.barbarian)(b.effects??={}).rageAttack=1;
       }
     }
@@ -976,7 +1030,9 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }else if(choice.afterAttack)continueAttacks(b,hero,r);
     else if(a.currentHp){
       const terrain=spikeTerrain(b,map,a.id),spent=choice.movementSpent??0;
-      moveEnemy(b,hero,a,t,choice.path,r,terrain,spent,!choice.readied,choice.movementSpent!==undefined);
+      // A Sentinel hit cancels this departure and prevents standing, but
+      // leaves an action for any legal attack from the interrupted hex.
+      moveEnemy(b,hero,a,t,stopped?[]:choice.path,r,terrain,spent,!choice.readied,!stopped&&choice.movementSpent!==undefined);
     }
     if(b.pending||b.opportunity||b.counter)return r.events;
   }else if(c.kind==="react"){
@@ -1068,6 +1124,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     zoneEnd(b,hero,r,actor.id);
     if(actor.type==="player")mountedEnd(b,hero,r);
     if(b.effects?.fleeing)delete b.effects.fleeing;
+    delete b.effects?.aggressive;
+    delete b.effects?.nimbleEscape;
     if(actor.type==="enemy"){
       const a=f.enemies.find(x=>x.id===actor.id);
       const slow=a?.conditions.find(c=>c.id==="slow"&&c.source===hero.id&&c.duration!==0&&c.saveDC);

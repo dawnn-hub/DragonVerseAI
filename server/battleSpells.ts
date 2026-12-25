@@ -1,4 +1,6 @@
+import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
 import {lifeLevel,restorativeRoll} from "./lifeDomain";
+import {prepareRestoration} from "./innRestoration";
 import {expireFocus} from "./opportunity";
 import {charmedBy,playerSlowed,slowLimit} from "@shared/rulesEngine/battle";
 import {conjure,summonSpaces} from "./summons";
@@ -151,13 +153,18 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     f.focus.spellLevel===tier&&!b.reacted&&!c.center&&!grant,"No matching held spell");
   const spell=grant&&tier>=6?arcanum[name]:battleEffect(name,b.rules.edition),time=getSpellByName(name)?.castingTime;
   requireRule(spell&&name!=="shield"&&(!time||["action","1 action","bonus action"].includes(time)),"Spell unavailable as a turn action");
-  const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":spellSource(hero,name,spell.level,b.rules.edition);
-  requireRule(source,"Spell unavailable at these class levels");
   const ready=spell.level?(book.prepared?.length?book.prepared:book.known):[...book.cantripsKnown??[],...book.known??[]];
-  requireRule(releasing||grant||ready?.some(entry=>{
+  const listed=ready?.some(entry=>{
     const s=typeof entry==="string"?entry:(entry as {name?:string})?.name;
     return typeof s==="string"&&normalize(s)===key;
-  }),"Spell is not known or prepared");
+  });
+  // A prepared copy keeps its own class. A domain-only copy always uses
+  // Wisdom, even if the primary class can learn a spell of the same name.
+  const domain=lifeSpellSource(hero,name,b.rules.edition);
+  const source=finishing?finishing.source:releasing?b.ready?.source:grant?"warlock":
+    domain&&!listed?domain:spellSource(hero,name,spell.level,b.rules.edition)??domain;
+  requireRule(source,"Spell unavailable at these class levels");
+  requireRule(releasing||grant||listed||domain,"Spell is not known or prepared");
   if(!releasing&&!finishing)requireRule(grant?tier===spell.level:spell.level?tier>=spell.level&&(max[tier]??0)>(used[tier]??0):tier===0,"Invalid or exhausted spell slot");
   const selected=finishing?finishing.metamagic:b.effects?.["arcane:metamagic"];
   const meta=releasing||reacting?undefined:metamagic[(selected??0)-1];
@@ -233,7 +240,9 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   else requireRule(zone||summoning||aimed?c.target==="ground"&&c.center&&(slowing||!c.targets):!c.center,"Choose a valid spell target");
   const witch=name==="witch bolt"&&b.rules.edition==="2014";
   const dispelling=name==="dispel magic"&&b.rules.edition==="2014";
-  requireRule(spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
+  const restoring=name==="lesser restoration"&&b.rules.edition==="2014";
+  requireRule(c.restore===undefined||restoring,"Affliction choices require Lesser Restoration");
+  requireRule(restoring||spare||summoning||witch||dispelling||zone||word||status||healing||damage&&damage.dice>0&&!spell.concentration&&
     (spell.save||spell.attackType==="ranged"||spell.attackType==="melee"||name==="magic missile"),"This spell needs additional rules. No slot spent.");
   // A War Caster reaction targets only the provoking creature. Multi-ray
   // spells use the same target for every ray. Areas and splash are excluded.
@@ -332,6 +341,14 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
     requireRule(!hold&&c.center,"Choose a visible space for Conjure Animals");
     const spaces=summonSpaces(b,terrain,c.center,tier,limit,c.beast);
     if(!payAndCounter())conjure(b,hero,r,spaces,tier,meta?.name==="Extended Spell"?1200:600,c.beast);
+    revealCast();
+    return r.events;
+  }
+  if(restoring){
+    requireRule(!hold&&!c.targets&&!c.center,"Lesser Restoration needs one creature");
+    const remedy=prepareRestoration(b,c,limit);
+    c={...c,restore:remedy.restore};
+    if(!payAndCounter())log(remedy.apply());
     revealCast();
     return r.events;
   }

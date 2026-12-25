@@ -1,7 +1,7 @@
 // Run against an isolated TEST_ORIGIN and its disposable DATABASE_URL.
 import assert from "node:assert/strict";
 import {db} from "../server/storage.ts";
-import {characters} from "../shared/schema.ts";
+import {characters,questBattles} from "../shared/schema.ts";
 import {eq} from "drizzle-orm";
 import {QUEST_TEMPLATES} from "../shared/innQuests.ts";
 import {QuestOrchestrator} from "../client/src/lib/QuestOrchestrator.ts";
@@ -23,7 +23,7 @@ try{
   const {id}=await api("characters",{name:"Rhea",level:5,class:"cleric",race:"human",int:18,dex:18,con:20});
   // Force first initiative in this fixture. A random enemy hit could correctly
   // break concentration before dismissal and obscure a replay bug.
-  await db.update(characters).set({spells:{prepared:["Cure Wounds"],slotsMax:{1:4,2:3,3:2},slotsUsed:{}},
+  await db.update(characters).set({spells:{prepared:["Healing Word"],slotsMax:{1:4,2:3,3:2},slotsUsed:{}},
     subclass:"Life Domain",classFeatures:{feats:["Alert"]},inventory:[{name:"Holy Symbol",quantity:1}],equipment:{ring1:{name:"Test ring",initiativeBonus:30}}}).where(eq(characters.id,id));
   const plan=new QuestOrchestrator(convertQuestTemplateToQuestBlock(QUEST_TEMPLATES[0]),5,"road",[5]).getState();
   const enc=plan.encounters[0],root="threshold/"+id,path=root+"/battles";
@@ -73,5 +73,26 @@ try{
   const rested=await begin();
   assert.ok(!option(rested).reason);
   assert.deepEqual((await api(root)).character.spells.slotsUsed,{});
-  console.log("Preserve Life restored exact allocations and one Channel Divinity cost survived retry and reset on a short rest.");
+  const healed=await submit(rested,{kind:"cast",spell:"Cure Wounds",tier:1,target:"player"});
+  assert.ok(healed.frame.hp>rested.frame.hp);
+  await submit(healed,{kind:"leave"});
+  const poisoned=await begin();
+  // The fixture supplies two conditions. The server builds the selection
+  // from the active revision, and rechecks it when the command arrives.
+  poisoned.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"fall"},
+    {id:"poisoned",name:"Poisoned",duration:5,source:"venom"},
+    {id:"blinded",name:"Blinded",duration:4,source:"dust"});
+  await db.update(questBattles).set({state:poisoned}).where(eq(questBattles.id,poisoned.id));
+  const ready=await submit(poisoned,{kind:"stand"});
+  const restore=ready.features.find(x=>x.id.startsWith("restore:2:")&&x.label.includes("Poisoned"));
+  assert.ok(restore&&!restore.reason);
+  const clear=await submit(ready,{kind:"feature",id:restore.id});
+  assert.ok(!clear.frame.conditions.some(c=>c.id==="poisoned"));
+  assert.ok(clear.frame.conditions.some(c=>c.id==="blinded"));
+  assert.equal(clear.frame.hp,poisoned.frame.hp);
+  assert.deepEqual((await api(path+"/"+clear.id+"?resume=1")).battle.frame,clear.frame);
+  const spells=(await api(root)).character.spells;
+  assert.deepEqual(spells.slotsUsed,{1:1,2:1});
+  assert.deepEqual(spells.prepared,["Healing Word"]);
+  console.log("Preserve Life split HP, Channel Divinity recharged, domain spells replayed once and the prepared list stayed unchanged.");
 }finally{await db.$client.end()}

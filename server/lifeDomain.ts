@@ -1,5 +1,5 @@
-import type {Character,ClassFeatures} from "@shared/schema";
-import {getSubclassById} from "@shared/leveling";
+import type {Character} from "@shared/schema";
+import {lifeClericLevel} from "@shared/rulesEngine/lifeSpells";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {coverBetween} from "@shared/rulesEngine/cover";
@@ -12,11 +12,7 @@ type Choice=NonNullable<FeatureOption["preserveLife"]>;
 type Allocation=Extract<Command,{kind:"feature"}>["allocation"];
 
 export function lifeLevel(hero:Character,b:Battle){
-  if(b.rules.edition!=="2014")return 0;
-  const id=(hero.classFeatures as ClassFeatures|null)?.subclasses?.cleric??
-    (hero.class.trim().toLowerCase()==="cleric"?hero.subclass:null);
-  if(typeof id!=="string"||getSubclassById("cleric",id)?.id!=="life")return 0;
-  return resolveCharacter(hero).levels.cleric??0;
+  return lifeClericLevel(hero,b.rules.edition);
 }
 
 // Disciple uses the expended slot's level even for a multiclass spell.

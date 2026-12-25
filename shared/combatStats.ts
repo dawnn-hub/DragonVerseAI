@@ -372,7 +372,7 @@ export function weaponProfile(weapon: EquipmentItem | null){
   const properties=[weapon?.properties,base?.properties].join(" ").toLowerCase();
   return {tags,ranged,thrown,normal,far,baseName,
     simple:(weapon?.weaponType??base?.weaponType)==="simple",
-    heavy:/\bheavy\b/.test(properties),twoHanded:/two[-_ ]?handed/.test(properties),
+    light:/\blight\b/.test(properties),heavy:/\bheavy\b/.test(properties),twoHanded:/two[-_ ]?handed/.test(properties),
     ammunition:/\bammunition\b/.test(tags)};
 }
 

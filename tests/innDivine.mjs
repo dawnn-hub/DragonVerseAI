@@ -271,3 +271,90 @@ test("Brave and Fey Ancestry grant only the matching 2014 saves to heroes and In
   b.rules.edition="2024";
   assert.equal(roll("Elf","charmed").faces.length,1);
 });
+
+const primary={kind:"strike",target:"e"};
+const secondary={kind:"feature",id:"offhand:e"};
+function armed(features={},main="Shortsword",off="Dagger"){
+  const weapon=(name,id)=>({name,type:"weapon",category:"weapon",id,equipped:true});
+  return {...hero,str:18,dex:16,classFeatures:features,equipment:{
+    mainHand:weapon(main,"right"),offHand:weapon(off,"left")}};
+}
+test("Off-hand attacks spend only a bonus, even between Extra Attacks. Positive ability damage requires the style",()=>{
+  for(const [style,bonus] of [["Defense",0],["Two-Weapon Fighting",4],["Dueling",0]]){
+    const b=fixture(),pc=armed({fightingStyle:style});
+    assert.throws(()=>act(b,secondary,15,pc),/unavailable/);
+    act(b,primary,1,pc);
+    assert.equal(b.frame.action,false);
+    assert.ok(b.features.some(o=>o.id===secondary.id&&!o.reason));
+    const copy=structuredClone(b);
+    const log=act(b,secondary,15,pc);
+    assert.deepEqual(act(copy,secondary,15,pc),log);
+    assert.equal(b.frame.enemies[0].currentHp,50-4-bonus,style);
+    assert.equal(b.frame.bonus,true);
+    assert.equal(b.frame.action,false);
+    assert.equal(b.slots,1);
+    assert.throws(()=>act(b,secondary,15,pc),/unavailable/);
+    act(b,primary,15,pc);
+    assert.equal(b.frame.enemies[0].currentHp,50-4-bonus-10);
+    assert.equal(b.frame.action,true);
+  }
+});
+test("Negative modifiers and weapon-specific enchantments apply to the actual off hand",()=>{
+  const b=fixture(),pc=armed({},"Handaxe","Handaxe");
+  pc.str=8;
+  pc.equipment.offHand.magicBonus=2;
+  act(b,primary,1,pc);
+  act(b,secondary,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,50-6+1-2);
+});
+test("The two-weapon option requires distinct melee weapons and revalidates every target and turn",()=>{
+  for(const change of [
+    (b,pc)=>pc.equipment.offHand.id="right",(b,pc)=>pc.equipment.offHand.equipped=false,
+    (b,pc)=>pc.equipment.offHand.name="Shield",(b,pc)=>pc.equipment.offHand.name="Rapier",
+    (b,pc)=>pc.equipment.offHand.name="Shortbow",b=>b.frame.enemies[0].position.q=2,
+    b=>b.round++,b=>b.frame.bonus=true,b=>b.frame.conditions.push(status("slow")),b=>b.rules.edition="2024"
+  ]){
+    const b=fixture(),pc=armed();
+    act(b,primary,15,pc);
+    change(b,pc);
+    const before=structuredClone(b);
+    assert.throws(()=>act(b,secondary,15,pc),/unavailable/);
+    assert.deepEqual(b,before);
+  }
+  const b=fixture(),pc=armed({feats:["Dual Wielder"]},"Longsword","Rapier");
+  act(b,primary,15,pc);
+  act(b,secondary,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,50-8-4-8);
+});
+test("Divine Strike is optional on the cleric's turn and uses actual cleric levels, with critical dice",()=>{
+  for(const [n,dice] of [[7,0],[8,1],[13,1],[14,2]]){
+    const b=fixture(),pc={...armed(),class:"cleric",subclass:"Life Domain",level:n};
+    act(b,primary,20,pc);
+    assert.equal(b.frame.enemies[0].currentHp,50-12-4-dice*16);
+  }
+  const b=fixture(),pc=armed({classLevels:{fighter:5,cleric:8},subclasses:{cleric:"life"}});
+  pc.level=13;
+  act(b,{kind:"feature",id:"life:hold"},15,pc);
+  act(b,primary,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,40);
+  act(b,{kind:"feature",id:"life:arm"},15,pc);
+  act(b,secondary,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,28);
+  act(b,primary,15,pc);
+  assert.equal(b.frame.enemies[0].currentHp,18);
+});
+
+import {effectiveAC} from "../shared/rulesEngine/resolution.ts";
+import {defenses} from "../server/actorTurns.ts";
+test("Dual Wielder adds one AC after Mage Armor only with both melee weapons held",()=>{
+  const b=fixture(),pc=armed({feats:["Dual Wielder"]},"Longsword","Rapier");
+  b.frame.conditions=[{...status("mage_armor"),mageArmorAC:16}];
+  assert.equal(effectiveAC(13,defenses(b,pc)),17);
+  b.frame.conditions.push(status("slow"));
+  assert.equal(effectiveAC(13,defenses(b,pc)),15);
+  b.rules.edition="2024";
+  assert.equal(effectiveAC(13,defenses(b,pc)),14);
+  b.rules.edition="2014";
+  pc.equipment.offHand.name="Shield";
+  assert.equal(effectiveAC(13,defenses(b,pc)),14);
+});

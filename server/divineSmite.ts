@@ -1,3 +1,4 @@
+import {divineStrike} from "./divineStrike";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {untrainedArmor} from "@shared/combatStats";
@@ -33,6 +34,7 @@ function smiteOptions(hero:Character,b:Battle,target:string){
 export function weaponHit(hero:Character,b:Battle,t:Frame["enemies"][number]){
   const damage=monsterDamage(b,t);
   return (r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{
+    parts=divineStrike(hero,b,parts);
     if(melee){
       const choices=smiteOptions(hero,b,t.id);
       if(choices.length){

@@ -1,3 +1,6 @@
+import {restorationOptions} from "./innRestoration";
+import {divineStrikeOption} from "./divineStrike";
+import {dualDefense,secondaryOptions} from "./twoWeapon";
 import {nextCast} from "@shared/rulesEngine/casting";
 import type {Character} from "@shared/schema";
 import {slowLimit,playerSlowed,type Battle,type FeatureOption,type Command} from "@shared/rulesEngine/battle";
@@ -16,6 +19,10 @@ const providers=[
 export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,number>):FeatureOption[]{
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
+  choices.push(...restorationOptions(hero,b),...secondaryOptions(hero,b));
+  if(dualDefense(hero,b))choices.push({id:"dual-info",label:"Dual Wielder",cost:"Free",reason:"+1 AC while both weapons are held"});
+  const strike=divineStrikeOption(hero,b);
+  if(strike)choices.push(strike);
   const fall=mountFallChoice(b);
   if(fall)choices.push(fall,...dismountLandings(b,hero,terrain));
   if(b.rules.edition==="2014"&&b.frame.conditions.some(c=>c.id==="mage_armor"&&c.source===hero.id&&c.duration>0))
@@ -47,6 +54,12 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if((id==="life:hold"||id==="life:arm")&&option&&!option.reason){
+    if(id==="life:hold")(b.effects??={}).holdStrike=1;
+    else delete b.effects?.holdStrike;
+    r.events.push({kind:"effect",message:id==="life:hold"?"Divine Strike held back":"Divine Strike armed"});
+    return;
+  }
   if(id.startsWith("mount:")&&option&&!option.reason){
     if(id.startsWith("mount:land:")){
       const [q,s]=id.slice("mount:land:".length).split(",").map(Number);

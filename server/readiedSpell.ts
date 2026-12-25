@@ -1,3 +1,4 @@
+import {withLifeSpells} from "@shared/rulesEngine/lifeSpells";
 import {dead} from "./firstAid";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
@@ -31,7 +32,8 @@ function spellOptions(hero:Character,b:Battle,mover?:string){
   }
   const slots=Object.keys(max).map(Number).filter(t=>t>=1&&t<=9&&max[t]>(used[t]??0));
   const r=createResolver(()=>{throw new Error("Preview must not roll dice");});
-  for(const spell of names){
+  for(const entry of withLifeSpells(hero,[...names],b.rules.edition)){
+    const spell=entry.toLowerCase();
     const effect=getSpellEffect(spell);
     if(!effect)continue;
     const tiers=effect.level?slots.filter(t=>t>=effect.level):[0];

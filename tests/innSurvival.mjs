@@ -375,3 +375,67 @@ test("a held Cure Wounds applies Life Domain only on release, including after a 
   assert.equal(copy.frame.hp,14);
   assert.deepEqual(pc.spells.slotsUsed,{2:1});
 });
+
+import {lifeSpellSource,withLifeSpells} from "../shared/rulesEngine/lifeSpells.ts";
+import {readyOptions} from "../server/readiedSpell.ts";
+test("Life Domain adds only implemented 2014 spells at cleric thresholds without editing the prepared list",()=>{
+  const prepared=["Guiding Bolt","cure-wounds","Cure Wounds"];
+  for(const [level,count] of [[1,2],[2,2],[3,3],[8,3],[9,4],[20,4]]){
+    const pc=lifeCleric(level);
+    const book=withLifeSpells(pc,prepared,"2014");
+    assert.deepEqual(book,["Guiding Bolt","Cure Wounds","Bless","Lesser Restoration","Mass Cure Wounds"].slice(0,count+1));
+    assert.equal(lifeSpellSource(pc,"MASS_CURE_WOUNDS","2014"),level>=9?"cleric":undefined);
+    assert.deepEqual(withLifeSpells(pc,prepared,"2024"),prepared);
+    assert.deepEqual(withLifeSpells({...pc,subclass:"Light Domain"},prepared,"2014"),prepared);
+  }
+  assert.deepEqual(prepared,["Guiding Bolt","cure-wounds","Cure Wounds"]);
+});
+test("a Life dip grants Wisdom-based Cure Wounds to the Inn and Ready without displacing bard preparations",()=>{
+  const {b,a}=patient();
+  const pc={...lifeCleric(9),class:"bard",subclass:"Lore",cha:10,
+    classFeatures:{classLevels:{bard:8,cleric:1},subclasses:{cleric:"life"}},
+    spells:{prepared:["Healing Word"],known:[{name:"Cure Wounds",sourceClass:"bard"}],slotsUsed:{}}};
+  const original=structuredClone(pc);
+  assert.ok(readyOptions(pc,b).some(o=>o.spell==="cure wounds"&&o.tier===1));
+  assert.deepEqual(pc,original);
+  assert.throws(()=>act(b,{...cure(a.id,5),spell:"Mass Cure Wounds"},1,pc));
+  assert.throws(()=>act(b,{...cure(a.id,2),spell:"Lesser Restoration"},1,pc));
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  act(b,cure(a.id,1),1,pc);
+  assert.equal(a.currentHp,7);
+  assert.deepEqual(pc.spells.prepared,original.spells.prepared);
+  assert.deepEqual(pc.spells.known,original.spells.known);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  const again=patient();
+  pc.spells.prepared=[{name:"Cure Wounds",sourceClass:"bard"}];
+  act(again.b,cure(again.a.id,1),1,pc);
+  assert.equal(again.a.currentHp,4);
+});
+test("domain access is re-evaluated after a sheet change and cannot grant free slots or new preview spells",()=>{
+  for(const mode of ["ready","spent","changed","preview","bless","mass"]){
+    const {b,a}=patient(),pc=lifeCleric(9);
+    pc.spells={prepared:[],slotsMax:{1:1,5:1},slotsUsed:{}};
+    if(mode==="ready"){
+      act(b,{kind:"readySpell",spell:"Cure Wounds",tier:1,range:5},1,pc);
+      assert.equal(b.ready.source,"cleric");
+      assert.equal(pc.spells.slotsUsed[1],1);
+    }else if(mode==="bless"){
+      act(b,{...cure("player",1),spell:"Bless"},1,pc);
+      assert.equal(b.frame.focus.spellName,"bless");
+      assert.equal(pc.spells.slotsUsed[1],1);
+    }else if(mode==="mass"){
+      act(b,{...cure(a.id,5),spell:"Mass Cure Wounds"},1,pc);
+      assert.equal(a.currentHp,13);
+      assert.equal(pc.spells.slotsUsed[5],1);
+    }else{
+      if(mode==="spent")pc.spells.slotsUsed[1]=1;
+      if(mode==="changed")pc.subclass="Light Domain";
+      if(mode==="preview")b.rules.edition="2024";
+      const before=structuredClone(pc);
+      assert.throws(()=>act(b,cure(a.id,1),1,pc));
+      assert.deepEqual(pc,before);
+      assert.equal(b.frame.action,false);
+    }
+    assert.deepEqual(pc.spells.prepared,[]);
+  }
+});

@@ -1,3 +1,5 @@
+import {restorationCast} from "./innRestoration";
+import {secondWeapon,secondaryOptions} from "./twoWeapon";
 import {enterZone,leaveZone} from "./zoneTravel";
 import type {TravelPack,TravelZone} from "@shared/expedition";
 import {enterSummons,leaveSummons} from "./summonTravel";
@@ -276,6 +278,14 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
   if(b.rules.edition==="2014"&&c.kind==="feature"&&c.id.startsWith("divine:spare:"))
     c={kind:"cast",spell:"Spare the Dying",tier:0,target:c.id.slice("divine:spare:".length)};
+  if(c.kind==="feature"&&c.id.startsWith("restore:"))c=restorationCast(c.id,b);
+  let secondary:ReturnType<typeof secondWeapon>;
+  if(c.kind==="feature"&&c.id.startsWith("offhand:")){
+    const id=c.id;
+    secondary=secondWeapon(hero,b);
+    requireRule(secondary&&secondaryOptions(hero,b).some(o=>o.id===id),"Off-hand attack unavailable");
+    c={kind:"strike",target:id.slice("offhand:".length)};
+  }
   const raw=hero,sheet=resolveCharacter(raw);
   hero=sheet.hero;
   syncSight(b,hero);
@@ -465,22 +475,29 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         b.movement+=Math.floor(speed/2);
         log("Stood up · "+Math.floor(speed/2)+" ft of movement spent");
       }else{
-        requireRule(!f.action&&b.slots<4,"Action already spent");
+        requireRule(secondary||!f.action&&b.slots<4,"Action already spent");
         const target=foes.find(e=>e.id===c.target),def=b.monsters.find(m=>m.id===c.target);
         requireRule(target&&def,"Target is not active");
         requireRule(!b.grip||!needsBothHands(hero),"Release the grapple before using this weapon");
-        strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:b.slots,...b.rules,
+        strike=resolveStrike(hero,{battle:b.id,round:b.round,slot:secondary?0:b.slots,...b.rules,
           playerCombatPosition:b.position,playerConditions:f.conditions,playerIsRaging:f.raging,
           allies:allies.filter(a=>!cannotAct(active(a.conditions))).map(a=>a.position),hostiles:foes.filter(e=>threatens(b,e,observer(b))).map(e=>e.position),
-          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{...attackVision(b,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
+          enemy:{...def,...target,specialResistances:[]}},die,b.sneak,false,requirePath(b,b.position,target.position),weaponHit(hero,b,target),{secondary,...attackVision(b,observer(b),target),loadingShot:b.loadingShot??(b.slots>0),mageShield:r=>mageShield(b,hero,target,r),reckless:!!b.reckless});
         declareAttack(b,events,strike.melee?target.id:undefined);
         target.currentHp=strike.hp;target.temporaryHp=strike.temporaryHp;
         primalAfterStrike(b,hero,target.id,strike.hit);
         if(strike.loadingShot)b.loadingShot=true;
-        f.action=strike.spent;b.sneak=strike.sneakUsed;b.slots++;
+        b.sneak=strike.sneakUsed;
+        if(secondary){
+          f.bonus=true;
+          log("Two-Weapon Fighting · "+secondary.name+" · bonus action");
+        }else{
+          f.action=strike.spent;b.slots++;
+          if(strike.melee&&secondWeapon(hero,b))(b.effects??={}).pairedRound=b.round;
+        }
         reveal(b,f,hero.id);
         events.push(...strike.events);
-        spendAmmunition(raw,b,target.id,events);
+        if(!secondary)spendAmmunition(raw,b,target.id,events);
       }
     }
   }

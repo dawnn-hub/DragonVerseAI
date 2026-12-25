@@ -45,12 +45,13 @@ export const attacksPerAction=attackCount;
 
 export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,usedSneak:boolean,opportunity=false,cover:0|2|5=0,
   applyDamage?:(r:ReturnType<typeof createResolver>,parts:Part[],options:DamageOptions,melee?:boolean)=>{hp:number;temporaryHp:number},
-  vision?:{fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
+  vision?:{secondary?:NonNullable<ReturnType<typeof resolveWeapon>>;fearVisible?:boolean;loadingShot?:boolean;mounted?:boolean;smaller?:boolean;mageShield?:(r:ReturnType<typeof createResolver>)=>boolean;reckless?:boolean;attackerSees:boolean;defenderSees:boolean;parry?:()=>void}):StrikeResult {
     const sheet=resolveCharacter(character);
   character=sheet.hero;
   const {enemy}=input;
     const rules={...defaults,edition:input.edition,flanking:input.flanking};
-    const weaponItem = opportunity&&meleeProfile(character).unarmed?null:sheet.weapon;
+    const secondary=input.edition==="2014"&&!opportunity?vision?.secondary:undefined;
+    const weaponItem = secondary??(opportunity&&meleeProfile(character).unarmed?null:sheet.weapon);
     const {tags,ranged:isRanged,thrown:throwable,normal,far,baseName,heavy,twoHanded,ammunition}=weaponProfile(weaponItem);
     const legacy=input.edition==="2014",lance=legacy&&baseName==="lance";
     // A lance requires two hands on foot. Loading a hand crossbow requires
@@ -79,7 +80,7 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const hasFlanking = !isRanged && checkFlankingForPlayer(playerPos, enemy.position, companionPositions, playerPos);
     
     const distance = companionHexDistance(playerPos, enemy.position)*5;
-    const reach = meleeProfile(character).reach;
+    const reach=secondary?(/\breach\b|whip|lance/.test(tags)?10:5):meleeProfile(character).reach;
     const thrown = !opportunity && distance > reach && throwable;
     const rangedAttack = isRanged || thrown;
     if (distance > (rangedAttack ? far : reach)) {
@@ -100,6 +101,10 @@ export function resolveStrike(character:Character,input:StrikeInput,liveDie:Die,
     const rulesRoll=createResolver(liveDie,rules);
     const weapon=weaponItem?.name||"Unarmed strike";
     const mods=weaponModifiers(character,weaponItem,isRanged,input.edition);
+    if(legacy&&sheet.hero.inventory.filter(i=>i.category==="weapon"||i.damage||i.damageAmount).length>1)
+      mods.damage=mods.damage.filter(m=>m.name!=="Dueling");
+    if(secondary&&sheet.style!=="two weapon fighting")
+      mods.damage=mods.damage.filter(m=>m.name!==mods.ability||m.value<0);
     const missile=legacy&&weaponItem&&isRanged&&!throwable?
       projectile(Array.isArray(sheet.carried)?sheet.carried:[],weaponItem)?.stack:undefined;
     const enabled=missile&&(!missile.requiresAttunement||missile.attuned);

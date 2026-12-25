@@ -183,9 +183,9 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
     throw new RangeError("Reaction or target unavailable");
   if(b.wild){
     if(b.reacted||b.opportunity?.weapon!=="Bite"||!f.hp||!a.currentHp)throw new RangeError("Wild Shape reaction unavailable");
-    wildBite(hero,b,a.id,r);
+    const hit=wildBite(hero,b,a.id,r);
     b.reacted=true;
-    return;
+    return !!hit;
   }
   const attacker=b.grip&&needsBothHands(hero)?{...hero,equipment:{},inventory:[]}:hero;
   if(b.reacted||!f.hp||!a.currentHp||weapon.name!==b.opportunity?.weapon)
@@ -200,6 +200,7 @@ export function strikeLeavingEnemy(b:Battle,hero:Character,a:Actor,r:Engine,die:
   reveal(b,f,hero.id);breakHiding(b);
   a.currentHp=hit.hp;a.temporaryHp=hit.temporaryHp;
   r.events.push({kind:"reaction",message:(b.opportunity?.readied?"Readied attack":"Opportunity attack")+" · "+hero.name},...hit.events);
+  return hit.hit;
 }
 
 export function companionReactions(b:Battle,mover:Actor,next:Hex,player:Actor,r:Engine,hero:Character){

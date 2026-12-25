@@ -49,7 +49,8 @@ export function extraAC(list:Status[]=[]){
 export function effectiveAC(base:number,list:Status[]=[],mageBase=base){
   const ids=active(list);
   const total=(ids.has("mage_armor")?Math.max(base,mageBase,...list.filter(s=>s.id==="mage_armor"&&s.duration!==0).map(s=>s.mageArmorAC??0)):base)+extraAC(list);
-  return ids.has("barkskin")?Math.max(16,total):total;
+  const armored=total+Number(ids.has("dual_wielder"));
+  return ids.has("barkskin")?Math.max(16,armored):armored;
 }
 export type Attack={
   actor:string;target:string;weapon:string;ac:number;mods:Modifier[];

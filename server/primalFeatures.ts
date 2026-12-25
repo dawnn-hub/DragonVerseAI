@@ -1,3 +1,4 @@
+import {divineStrike} from "./divineStrike";
 import type {Character} from "@shared/schema";
 import {martialArtsDie,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
@@ -181,19 +182,20 @@ function strike(hero:Character,b:Battle,id:string,r:Engine,bite:boolean){
   const dice=weapon?.damage??(art?"1d"+art:"1");
   const magic=bite?moon(hero)&&druid>=6:monk>=6;
   const flat=weapon?[]:[{name:dex?"DEX":"STR",value:modifier},{name:"Equipment",value:sheet.stats.meleeDamageBonus}];
-  monsterDamage(b,target)(r,[{name,dice,type:weapon?.damageType??"bludgeoning",magic}],{critical:hit.critical,flat});
-  if(!target.currentHp)return;
+  monsterDamage(b,target)(r,divineStrike(hero,b,[{name,dice,type:weapon?.damageType??"bludgeoning",magic}]),{critical:hit.critical,flat});
+  if(!target.currentHp)return true;
   if(monk>=5&&b.phase==="player")b.stunTarget=id;
   if(bite&&!active(target.conditions).has("prone")&&!monster.conditionImmunities.includes("prone")&&
      !r.save(def.name,"str",monster.savingThrows?.str??getAbilityMod(monster.abilityScores.str),form==="wolf"?11:13,target.conditions)){
     target.conditions.push({id:"prone",name:"Prone",source:"Bite",duration:-1});
     effect(r.events,def.name+" is knocked prone");
   }
+  return true;
 }
 
 export function wildBite(hero:Character,b:Battle,id:string,r:Engine){
   if(!b.wild)throw new RangeError("Wild Shape required");
-  strike(hero,b,id,r,true);
+  return strike(hero,b,id,r,true);
 }
 
 function spendKi(hero:Character,b:Battle){

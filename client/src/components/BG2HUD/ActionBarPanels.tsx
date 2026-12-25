@@ -1,3 +1,4 @@
+import {lifeSpellSource,withLifeSpells} from "@shared/rulesEngine/lifeSpells";
 import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
 import { 
@@ -164,8 +165,9 @@ export function SpellPanel({
   };
   
   const cantrips = (spellsData?.cantripsKnown || []).map(s => extractSpellName(s));
-  const preparedSpells = spellsData?.prepared?.length ? spellsData.prepared.map(extractSpellName) : (spellsData?.known || []).map(s => extractSpellName(s));
+  const selectedSpells = spellsData?.prepared?.length ? spellsData.prepared.map(extractSpellName) : (spellsData?.known || []).map(s => extractSpellName(s));
   
+  const preparedSpells = innAreas ? withLifeSpells(character,selectedSpells,"2014") : selectedSpells;
   // Fallback: Calculate spell slots from class/level if character.spells.slotsMax is empty
   const calculatedSlots = getSpellSlots(character.class?.toLowerCase() || '', character.level || 1);
   const calculatedSlotsMax: Record<string, number> = {};
@@ -355,6 +357,7 @@ export function SpellPanel({
                             </div>
                             <span className="text-amber-100 font-serif text-sm flex-1 text-left">
                               {formatSpellName(spell.name)}{isReaction?" · Reaction":""}
+                              {innAreas&&lifeSpellSource(character,spell.name,"2014")?" · Life Domain":""}
                             </span>
                             {spell.concentration && (
                               <span title="Concentration"><CircleDot className="w-3 h-3 text-purple-400" /></span>

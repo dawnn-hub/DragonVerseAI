@@ -302,3 +302,117 @@ test("support cantrips do not opt the preview into legacy rules",()=>{
     assert.equal(f.focus,undefined);
   }
 });
+
+import {featureOptions} from "../server/innFeatures.ts";
+import {endClaws} from "../server/ghoul.ts";
+import {command} from "../shared/rulesEngine/battle.ts";
+const affliction=(id,source="enemy")=>({id,name:id,source,duration:-1});
+function restoration(){
+  const s=setup("Lesser Restoration");
+  const {b,hero,ally}=s;
+  hero.spells.slotsMax={2:1,3:2};
+  ally.position=at(1);
+  ally.conditions.push(affliction("paralyzed","Ghoul claws"));
+  b.clawTurns={[ally.id]:4};
+  const cast={kind:"cast",spell:"Lesser Restoration",tier:2,target:ally.id};
+  const menu=()=>featureOptions(hero,b).filter(o=>o.id.startsWith("restore:"));
+  return {...s,cast,menu};
+}
+test("Lesser Restoration menu picks one affliction and tier and removes the matching ghoul save timer",()=>{
+  const {act,b,f,ally,menu,hero,cast}=restoration();
+  ally.conditions.push(affliction("poisoned"),affliction("stunned"));
+  f.conditions.push(affliction("blinded"));
+  const choice=menu().find(o=>o.label.includes("paralyzed")&&o.label.endsWith("Level 3"));
+  assert.equal(choice.cost,"Action");
+  assert.ok(!choice.reason);
+  assert.throws(()=>act(cast),/Choose one eligible/);
+  const events=act({kind:"feature",id:choice.id});
+  assert.equal(events.some(e=>e.kind==="roll"),false);
+  assert.deepEqual(ally.conditions.map(c=>c.id),["poisoned","stunned"]);
+  assert.deepEqual(f.conditions.map(c=>c.id),["blinded"]);
+  assert.equal(b.clawTurns[ally.id],undefined);
+  endClaws(b,hero,ally.id,createResolver(()=>assert.fail("stale ghoul save")));
+  assert.equal(f.action,true);
+  assert.deepEqual(hero.spells.slotsUsed,{3:1});
+  assert.equal(ally.currentHp,50);
+});
+test("A Life cleric always prepares Lesser Restoration and does not get healing bonuses from ending a condition",()=>{
+  for(const id of ["diseased","blindness","blinded","deafened","paralyzed","poisoned","hold_person"]){
+    const {act,hero,f,ally,menu,cast}=restoration();
+    Object.assign(hero,{class:"cleric",subclass:"life",level:6});
+    hero.spells.prepared=[];
+    f.hp=22;
+    ally.currentHp=13;
+    ally.conditions=[affliction(id)];
+    assert.equal(menu().length,2);
+    act(cast);
+    assert.equal(ally.conditions.length,0);
+    assert.equal(ally.currentHp,13);
+    assert.equal(f.hp,22);
+    assert.deepEqual(hero.spells.prepared,[]);
+    assert.deepEqual(hero.spells.slotsUsed,{2:1});
+  }
+});
+test("The caster may cure blindness by touch on self or cure a paralyzed dismounted beast",()=>{
+  const {act,b,f,cast,menu}=restoration();
+  f.conditions.push(affliction("blindness"));
+  act({...cast,target:"player"});
+  assert.equal(f.conditions.length,0);
+  f.action=false;
+  b.mount={name:"Riding Horse",id:"horse",riding:false,position:at(1),hp:5,maxHp:13,paralysis:8};
+  const choice=menu().find(o=>o.label.includes("Riding Horse"));
+  assert.ok(choice&&!choice.reason);
+  act({kind:"feature",id:choice.id});
+  assert.equal(b.mount.hp,5);
+  assert.equal(b.mount.paralysis,undefined);
+});
+test("Lesser Restoration can be countered and leaves the condition and save timer intact",()=>{
+  const {act,b,f,hero,ally,cast}=restoration();
+  b.monsters[0].template="mage";
+  const events=act(cast);
+  assert.ok(events.some(e=>e.message?.includes("lesser restoration interrupted")));
+  assert.equal(ally.conditions[0].id,"paralyzed");
+  assert.equal(b.clawTurns[ally.id],4);
+  assert.deepEqual(hero.spells.slotsUsed,{2:1});
+  assert.equal(f.action,true);
+});
+test("Slow saves the affliction rather than its index and cannot substitute a new source on completion",()=>{
+  for(const change of [false,true]){
+    const {act,b,f,hero,ally,cast,terrain}=restoration();
+    f.conditions.push(affliction("slow"));
+    act(cast,11);
+    const saved=JSON.parse(JSON.stringify(b));
+    assert.ok(command.safeParse(saved.delayedCast.command).success);
+    assert.equal(saved.delayedCast.command.restore.source,"Ghoul claws");
+    saved.round++;
+    saved.frame.action=false;
+    delete saved.frame.casts;
+    saved.frame.conditions=[];
+    const a=saved.frame.party[0];
+    if(change)a.conditions[0].source="Other ghoul";
+    a.conditions.unshift(affliction("poisoned"));
+    advanceBattle(saved,terrain,hero,{kind:"completeCast"},()=>assert.fail("no second save or roll"));
+    assert.equal(a.conditions.length,change?2:1);
+    assert.equal(a.conditions[0].id,"poisoned");
+    assert.equal(!!saved.clawTurns[ally.id],change);
+    assert.deepEqual(hero.spells.slotsUsed,{2:1});
+    assert.equal(saved.frame.action,true);
+  }
+});
+test("Invalid restoration targets, components and preview fail before payment",()=>{
+  for(const change of [
+    ({b})=>b.rules.edition="2024",({f})=>f.conditions.push(affliction("silenced")),
+    ({b,ally})=>b.deathSaves={[ally.id]:{dead:true}},({ally})=>ally.position=at(2),
+    ({ally})=>ally.conditions=[affliction("stunned")],({ally})=>ally.conditions[0].duration=0,
+    ({hero})=>hero.spells.prepared=[],({cast})=>cast.targets=[cast.target],
+    ({cast})=>cast.restore={id:"paralyzed",source:"other",name:"paralyzed"},
+    ({f})=>f.action=true
+  ]){
+    const s=restoration();
+    change(s);
+    const prior=structuredClone(s.b);
+    assert.throws(()=>s.act(s.cast),RangeError);
+    assert.deepEqual(s.b,prior);
+    assert.deepEqual(s.hero.spells.slotsUsed,{});
+  }
+});
