@@ -56,6 +56,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("strike"),target:id}).strict(),
   z.object({kind:z.literal("step"),to:pos,tier:z.number().int().min(0).max(9),item:id.optional()}).strict(),
   z.object({kind:z.literal("move"),to:pos}).strict(),
+  z.object({kind:z.literal("escapeZone")}).strict(),
   z.object({kind:z.literal("stand")}).strict(),
   z.object({kind:z.literal("dash"),bonus:z.boolean().optional()}).strict(),
   z.object({kind:z.literal("end")}).strict(),
@@ -93,7 +94,7 @@ export type Battle={
   walk?:Hex[];
   ready?:{weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number}[];
-  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;unaware?:string[];exempt?:string[];damageType?:string};
+  spellZone?:{name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
   guardTiers?:number[];
   dispelTargets?:{id:string;name:string;spells:string[]}[];
   counter?:{target?:string;targetName?:string;center?:Hex;caster:string;name:string;spell:string;tier:number;tiers:number[];shield?:number};

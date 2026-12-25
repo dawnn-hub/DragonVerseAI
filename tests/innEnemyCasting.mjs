@@ -319,3 +319,85 @@ test("Guard cannot reach an out-of-range Shield and costs nothing for an unshiel
     assert.equal(mage.currentHp,q===13?40:36);
   }
 });
+
+test("The late Cone of Cold uses the Mage's sole fifth-level slot and Counterspell DC 15",()=>{
+  for(const face of [10,11]){
+    const {b,pc,run,ally}=setup(5);
+    run();
+    assert.equal(b.counter.spell,"Cone of Cold");
+    assert.equal(b.counter.tier,5);
+    assert.equal(b.counter.shield,undefined);
+    assert.deepEqual(b.counter.center,b.position);
+    b.counter=JSON.parse(JSON.stringify(b.counter));
+    const events=run({kind:"counter",tier:3},n=>n===20?face:2);
+    assert.equal(b.effects["mage:mage-id:5"],1);
+    assert.equal(b.effects["mage:mage-id:lastBlast"],5);
+    assert.deepEqual(pc.spells.slotsUsed,{3:1});
+    assert.equal(events.some(e=>e.name?.includes("Counterspell check DC 15")),true);
+    assert.equal(b.frame.hp,face===11?50:34);
+    if(face===11)assert.equal(ally.currentHp,40);
+    assert.equal(events.some(e=>e.sides===8),face!==11);
+  }
+});
+
+test("A cone rolls 8d8 once and uses CON saves with no Evasion or partial-cover bonus",()=>{
+  const {b,run,ally}=setup(5);
+  ally.id="companion-pip-nimblefingers";
+  b.initiative.combatants[1].id=ally.id;
+  b.sight={q:0,r:0,rows:["...5...."]};
+  run();
+  const saves=[1,13]; // The hero's +1 CON reaches DC 14.
+  const events=run({kind:"counter",tier:null},n=>n===20?saves.shift():3);
+  assert.deepEqual(events.filter(e=>e.sides===8).map(e=>e.faces.length),[8]);
+  assert.equal(ally.currentHp,16);
+  assert.equal(b.frame.hp,38);
+  assert.equal(events.filter(e=>e.sides===20).length,2);
+  assert.ok(events.filter(e=>e.sides===20).every(e=>!e.name.includes("cover")));
+});
+
+test("A cone leaves companions behind its caster, off-axis and behind total cover unharmed",()=>{
+  const {b,run,ally}=setup(5);
+  const extras=[{q:8,r:0},{q:6,r:3},{q:-3,r:0}].map((position,i)=>({
+    ...ally,position,id:"bystander"+i,currentHp:2,conditions:[]
+  }));
+  b.frame.party.push(...extras);
+  b.sight={q:-3,r:0,rows:[".#.........."]};
+  run();
+  assert.equal(b.counter.spell,"Cone of Cold");
+  run({kind:"counter",tier:null},n=>n===8?3:1);
+  assert.ok(extras.every(e=>e.currentHp===2));
+  assert.equal(ally.currentHp,16);
+});
+
+test("No cone against a solo, wounded or obstructed group, no splash on allies and no consecutive blasts",()=>{
+  for(const change of [
+    ({b})=>b.frame.party=[],
+    ({b})=>b.frame.hp=36,
+    ({ally})=>ally.currentHp=0,
+    ({ally})=>ally.position.q=8,
+    ({mage})=>mage.position.q=13,
+    ({b,mage})=>b.frame.enemies.push({...mage,id:"goblin",position:{q:4,r:0}}),
+    ({b})=>b.sight={q:0,r:0,rows:["...#...."]},
+    ({b})=>b.rules.edition="2024",
+    ({b})=>b.round=2,
+    ({b})=>b.effects={"mage:mage-id:lastBlast":4}
+  ]){
+    const f=setup(5);
+    change(f);
+    assert.notEqual(f.plan(),"Cone of Cold");
+  }
+  const {b,run}=setup(5);
+  b.effects={"mage:mage-id:5":1};
+  run();
+  assert.equal(b.counter.spell,"Fireball");
+});
+
+test("Triton cold resistance stacks with a successful Constitution save and temporary HP",()=>{
+  const {b,pc,run}=setup(5);
+  pc.race="triton";
+  b.frame.temp=3;
+  run();
+  run({kind:"counter",tier:null},n=>n===8?4:20);
+  assert.equal(b.frame.hp,45);
+  assert.equal(b.frame.temp,0);
+});

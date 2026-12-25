@@ -3,7 +3,7 @@ import {pruneEnemyFocus} from "./monsterDamage";
 import {guardTiers} from "./counterspell";
 import {readySpell,readyOptions,cancelReadiedSpell} from "./readiedSpell";
 import {mageShield} from "./counterspell";
-import {spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
+import {cleanupZone,escapeZone,spikeTerrain,checkWitchBolt,moveZone,zoneEnter} from "./spellZones";
 import {stopFocus} from "./battleSpells";
 import {determineSurprise} from "./ambush";
 import {spendAmmunition} from "./ammunition";
@@ -255,6 +255,10 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
         events=specialAttack(b,terrain,hero,c,die);
         if(b.rules.edition==="2014")declareAttack(b,events);
         else (b.effects??={}).rageExtend=1;
+      }else if(c.kind==="escapeZone"){
+        const r=createResolver(die,{...defaults,...b.rules});
+        requireRule(escapeZone(b,hero,r,"player"),"No spell restraint to escape");
+        events=r.events;
       }else if(c.kind==="escape"){
         const r=createResolver(die,{...defaults,...b.rules});
         escapeGrip(b,hero,r);
@@ -374,6 +378,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     delete b.ready;
   }
   if(b.spellZone&&(closed||f.focus?.spellName.toLowerCase()!==b.spellZone.name.toLowerCase()))delete b.spellZone;
+  cleanupZone(b);
   for(const a of f.enemies)pruneEnemyFocus(a,events);
   checkWitchBolt(b,events,playerTurn&&priorLink===b.spellZone&&c.kind!=="moveZone"&&
     ((!priorAction&&f.action)||b.slots>priorSlots));

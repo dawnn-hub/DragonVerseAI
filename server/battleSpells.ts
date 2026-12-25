@@ -1,3 +1,4 @@
+import {cleanupZone} from "./zoneRestraints";
 import {validateDispel,dispel} from "./dispel";
 import {mageShield,enemyCounter} from "./counterspell";
 import {breakHiding} from "./scoutFeatures";
@@ -35,6 +36,7 @@ function requireRule(ok:unknown,message:string):asserts ok{
 export function stopFocus(b:Battle,source:string){
   const f=b.frame;
   delete b.spellZone;
+  cleanupZone(b);
   if(!f.focus)return;
   if(f.focus.spellName==="Readied spell")delete b.ready;
   const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];

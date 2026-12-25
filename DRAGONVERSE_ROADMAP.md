@@ -26,13 +26,21 @@ Dispel Magic lists registered ongoing spells on creatures and the current area. 
 
 Spirit Guardians follows its caster and protects visible companions automatically. Call Lightning uses the initial caster location as the storm center and allows new bolts on subsequent turns. The game estimates overhead clearance by biome and has no storm damage bonus. Witch Bolt tracks one enemy until the link breaks. Spike Growth affects ground movement, including forced travel. Hold Monster shares the paralysis and end-of-turn saves used by Hold Person.
 
-Mages can use Mage Armor, Greater Invisibility, Shield, Counterspell, Magic Missile and Fireball. The single-player AI limits Fireball to one attempt after the opening round against a healthy group. The Mage can switch missiles to a companion when the hero is unavailable or protected. Eldric can automatically use Shield or Counterspell and Pip can use Uncanny Dodge. These reactions compete for the same reaction budget as opportunity attacks.
+Mages can use Mage Armor, Greater Invisibility, Shield, Counterspell, Magic Missile, Fireball and Cone of Cold. The single-player AI limits Fireball to one attempt after the opening round against a healthy group. The Mage can switch missiles to a companion when the hero is unavailable or protected. Eldric can automatically use Shield or Counterspell and Pip can use Uncanny Dodge. These reactions compete for the same reaction budget as opportunity attacks.
 
 Hunger of Hadar uses a 20-foot radius on the ground grid, difficult terrain, automatic cold damage at turn start and a Dexterity save against acid at turn end. The Inn treats the void as opaque to ordinary vision and darkvision, including sight across the area. Blindsight works within its range. The void does not provide physical cover. The map uses one hex per creature and does not model partial immersion of large bodies.
 
 The player can protect an action spell against Mage Shield as well as Counterspell using the preselected guard slot. The first eligible interruption uses the reaction. Lightning Lure and Infestation now share the same component data for hand checks and spell perception.
 
-Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Web, Entangle and Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
+Web and Entangle use a centered 20-foot ground footprint on the Inn hex grid. Entangle checks Strength saves on casting. Web checks Dexterity saves at turn start and on entry during the moving creature’s turn. Escape uses an action and a Strength check. The AI tries to break free when able. Visual searches and passive detection account for a hidden hero in webbing. Area fire burns exposed cells over one initiative cycle. Web is modeled on the ground only. Direct ignition from carried torches and intentional single-cell targeting are still missing.
+
+Mages may use Cone of Cold from round five against a healthy group, avoiding allies and consecutive area blasts. These targeting limits are AI choices. Lethal freezing has no persistent thaw state.
+
+Short rests now reconcile secondary Pact Magic expenditure. Song of Rest requires actual healing from a spent Hit Die. Long rests reconcile Flexible Casting grants when a migrated spellbook and its resource journal disagree.
+
+Verification for this batch includes tests/innRestraints.mjs, tests/innRest.mjs, tests/innEnemyCasting.mjs and tests/innScouting.mjs. The disposable PostgreSQL replay in tests/innSpellReplay.mjs verified a concurrent escape retry and a persisted action on reload. This is a partial combat audit. The full campaign playthrough, complete spell and feature coverage, and art gate remain open.
+
+Open combat work includes manual decisions during reactive spell chains, broader enemy spellbooks, generalized Ready triggers, other ongoing spells including Wall of Force, source-specific visibility, mounted combat, summons, additional component data and remaining subclass and monster mechanics. The revised rules remain a preview. No catalog count certifies full rules coverage.
 
 Combat remains the priority. Run `npm run test:combat` for deterministic command, damage, spell, reaction, class, recovery and boss checks. Run `npm run check` separately. On a disposable PostgreSQL server, point TEST_ORIGIN at the test application and run `node --import tsx tests/weaponStrikes.mjs` and `node --import tsx tests/innBosses.mjs` to exercise the HTTP transactions. These tests create accounts and characters.
 

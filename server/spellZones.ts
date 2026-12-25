@@ -1,3 +1,5 @@
+import {expireWebFire,binding,cleanupZone,footprint,restrain} from "./zoneRestraints";
+export {escapeZone,cleanupZone} from "./zoneRestraints";
 import {observer,sees} from "./battleVision";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
@@ -17,17 +19,18 @@ type Engine=ReturnType<typeof createResolver>;
 type Zone=NonNullable<Battle["spellZone"]>;
 const bonfire="create bonfire",moon="moonbeam",daggers="cloud of daggers",sphere="flaming sphere";
 const spikes="spike growth",hadar="hunger of hadar";
-const difficult=(z:Zone)=>z.name===spikes||z.name===hadar;
+const difficult=(z:Zone)=>z.name===spikes||z.name===hadar||binding(z.name);
 const witch="witch bolt";
 const guardians="spirit guardians",lightning="call lightning";
 const log=(r:Engine,message:string)=>r.events.push({kind:"effect",message});
-export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar].includes(name);
-const inside=(z:Zone,p:Hex)=>hexDistance(z.center,p)<=(difficult(z)?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
+export const isZone=(name:string,edition:string)=>edition==="2014"&&[moon,daggers,bonfire,sphere,guardians,lightning,spikes,hadar,"entangle","web"].includes(name);
+const inside=(z:Zone,p:Hex)=>binding(z.name)?footprint(z,p):hexDistance(z.center,p)<=(difficult(z)?4:z.name===guardians?3:z.name===moon||z.name===sphere?1:0);
 function current(b:Battle){
   const z=b.spellZone;
   if(!z)return;
   if((z.name!==witch&&!isZone(z.name,b.rules.edition))||b.rules.edition!=="2014"||b.frame.focus?.spellName!==z.name||z.rounds<=0){
     delete b.spellZone;
+    cleanupZone(b);
     return;
   }
   if(z.name===guardians)z.center={...b.position};
@@ -188,6 +191,9 @@ export function castZone(b:Battle,hero:Character,r:Engine,name:string,tier:numbe
   if(name===lightning)z.center={...b.position};
   b.spellZone=z;
   log(r,name+" · "+key(center)+" · "+rounds+" rounds");
+  if(name==="entangle"){
+    for(const a of [...b.frame.enemies,...b.frame.party,observer(b)])restrain(b,hero,r,a.id);
+  }
   if(name===lightning)bolt(b,hero,r,z,center);
   if(name===bonfire){
     for(const id of [...b.frame.enemies,...b.frame.party].map(a=>a.id).concat("player"))
@@ -206,16 +212,32 @@ export function zoneStart(b:Battle,hero:Character,r:Engine,id:string){
       log(r,z.name+" · concentration expires");
       delete b.spellZone;
       delete b.frame.focus;
+      cleanupZone(b);
       return;
     }
   }
-  if(z.name===spikes)return;
+  if(z.name==="web"){
+    expireWebFire(b,z);
+    const p=position(b,id);
+    if(p&&z.burning?.[key(p)]&&!dead(b,id)){
+      const amount=r.roll("Burning Web",4,2).total;
+      const enemy=b.frame.enemies.find(a=>a.id===id);
+      if(enemy)monsterDamage(b,enemy)(r,[{name:"Burning Web",type:"fire",dice:String(amount),magic:true}],{});
+      else friendlyArea(b,hero,r,{...getSpellEffect("Web")!,save:undefined,
+        damage:{dice:2,sides:4,type:"fire"},areaOfEffect:{type:"cube",size:5}},
+        amount,z.dc,"Burning Web",p,()=>true,undefined,undefined,id);
+      if(!current(b))return;
+    }
+    return restrain(b,hero,r,id);
+  }
+  if(z.name==="entangle"||z.name===spikes)return;
   if(z.name===witch){checkWitchBolt(b,r.events);return;}
   if(z.name!==bonfire&&z.name!==sphere&&z.name!==lightning)damage(b,hero,r,z,id);
 }
 
 export function zoneEnter(b:Battle,hero:Character,r:Engine,id:string,prior:Hex,teleported=false){
   const z=current(b),p=position(b,id);
+  if(z&&binding(z.name))return restrain(b,hero,r,id,prior);
   if(z?.name===witch){checkWitchBolt(b,r.events);return;}
   if(!z||z.name===sphere||z.name===lightning||z.name===hadar||!p||z.entered.includes(id))return;
   if(z.name===spikes){

@@ -13,7 +13,7 @@ import {coverBetween} from "@shared/rulesEngine/cover";
 import {cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
 import {mageShield,expireMageShield,enemyCast,resolveCounter} from "./counterspell";
 import {companionDefense,expireCompanionShield} from "./companionReactions";
-import {spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
+import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
 import {playerCanReact,expireFocus,reveal,onEntry,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
@@ -194,7 +194,7 @@ function fearsApproach(b:Battle,a:Actor,next:Actor["position"]){
 }
 export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
   const r=createResolver(die,{...defaults,...b.rules});
-  while(b.walk?.length&&b.frame.hp&&!cannotAct(active(b.frame.conditions))){
+  while(b.walk?.length&&b.frame.hp&&!active(b.frame.conditions).has("restrained")&&!cannotAct(active(b.frame.conditions))){
     const next=b.walk[0];
     if(fearsApproach(b,heroActor(b),next)){
       effect(r,"War Drums prevent moving closer to the Warlord");break;
@@ -233,6 +233,7 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
 function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"][],r:Engine,passed=false){
   if(!a.currentHp||cannotAct(active(a.conditions)))return;
   for(let i=0;i<path.length;i++){
+    if(active(a.conditions).has("restrained"))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return;
     if(!(passed&&i===0)&&offerStrike(b,hero,heroActor(b),a,path.slice(i),t.id,r))return;
     companionReactions(b,a,path[i],heroActor(b),r,hero);
@@ -308,6 +309,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     f.conditions=f.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     for(const enemy of [...f.enemies,...f.party]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
+    cleanupZone(b);
   }
   if(p.ghoulClaws&&hpLoss-prior<b.maxHp)claws(b,hero,"player",r);
   loseDefenses(b,hero,r);
@@ -525,6 +527,7 @@ function companionTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
         healOnEntry(hero,b,a.id,prior,r);
         if(!a.currentHp||cannotAct(active(a.conditions)))return;
         effect(r,npc.name+" moves to "+key(next));
+        if(active(a.conditions).has("restrained"))break;
       }
     }
     const cover=coverBetween(b,a.position,t.position);
@@ -705,7 +708,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     if(a){
       const surprised=b.rules.edition==="2014"&&active(a.conditions).has("surprised");
       if(surprised)effect(r,actor.name+" is surprised · no movement or actions");
-      else if(a.currentHp){
+      else if(a.currentHp&&(cannotAct(active(a.conditions))||!escapeZone(b,hero,r,a.id))){
         if(actor.type==="enemy")enemyTurn(b,map,hero,a,r);
         else companionTurn(b,map,hero,a,r);
       }

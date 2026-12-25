@@ -4,7 +4,8 @@ import type {Battle,FeatureOption} from "@shared/rulesEngine/battle";
 import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {untrainedArmor,calculateACWithBreakdown,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {getHexNeighbors} from "@shared/combatAI";
+import {footprint} from "./zoneRestraints";
+import {getHexNeighbors,hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {consumeBudget,spellBudget} from "@shared/rulesEngine/casting";
 import {observer,sees} from "./battleVision";
@@ -62,12 +63,26 @@ export function breakHiding(b:Battle){
   b.frame.conditions=b.frame.conditions.filter(c=>c.id!=="hidden");
 }
 
+// Light obscurement affects visual Perception, not attacks or the
+// prerequisites for hiding. Blindsight can bypass it within its range.
+function obscuredByWeb(b:Battle,id:string){
+  const z=b.spellZone;
+  if(z?.name!=="web"||z.rounds<=0||b.frame.focus?.spellName!==z.name||
+    !footprint(z,b.position)||coverBetween(b,z.center,b.position)==="total")return false;
+  const a=b.frame.enemies.find(e=>e.id===id);
+  const blind=monster(b,id)?.senses.blindsight;
+  return !!a&&(!blind||hexDistance(a.position,b.position)*5>blind)&&
+    sees(b,a,{...observer(b),conditions:b.frame.conditions.filter(c=>c.id!=="hidden")});
+}
+
 export function detectHidden(b:Battle,id:string,r:Roller){
   const dc=b.effects?.hidden;
   if(!dc)return true;
   const m=monster(b,id);
   if(!m)return false;
-  const check=r.roll(m.name+" · Search",20,1,m.skills?.perception??getAbilityMod(m.abilityScores.wis));
+  const low=obscuredByWeb(b,id);
+  const check=r.roll(m.name+" · Search"+(low?" · Web":""),20,low?2:1,
+    m.skills?.perception??getAbilityMod(m.abilityScores.wis),low?"low":"sum");
   if(check.total>=dc){
     breakHiding(b);
     r.events.push({kind:"effect",message:m.name+" located the hidden adventurer"});
@@ -113,7 +128,7 @@ export function scoutFeature(hero:Character,b:Battle,id:string,r:Roller){
   const penalty=!b.wild&&!!untrainedArmor(hero,b.rules.edition);
   const dis=penalty||ids.has("poisoned")||ids.has("frightened")||/padded|scale mail|half plate|ring mail|chain mail|splint|^plate/i.test(armor);
   const bonus=(effects.camouflage??0)>=10?10:0;
-  const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>monster(b,a.id)?.senses.passivePerception??10));
+  const dc=Math.max(legacy(b)?1:15,...foes(b).map(a=>(monster(b,a.id)?.senses.passivePerception??10)-(obscuredByWeb(b,a.id)?5:0)));
   const result=r.roll("Hide · Stealth"+(penalty?" · untrained armor":""),20,dis?2:1,getAbilityMod(hero.dex)+skill(hero,"stealth")+bonus,dis?"low":"sum");
   if(result.total<dc){log("Detected · Stealth "+result.total+" vs "+dc);return;}
   effects.hidden=result.total;

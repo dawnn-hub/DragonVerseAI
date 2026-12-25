@@ -44,4 +44,23 @@ try{
   assert.deepEqual(await api(path,cast),result);
   assert.deepEqual((await api(base)).character.spells.slotsUsed,{2:1,3:1});
   console.log("Reloaded a Mage interrupt, replayed simultaneous reactions and verified both slot debits once.");
+  // Resume an already restrained caster. A replay must preserve both the
+  // original Strength roll and the action debit, including on a failed roll.
+  const web=result.battle;
+  web.frame.action=false;
+  web.frame.focus={spellName:"web",spellLevel:2,roundsCast:1};
+  web.frame.conditions.push({id:"restrained",source:"inn-zone",duration:-1,name:"web",spellLevel:2});
+  web.spellZone={name:"web",center:web.position,dc:14,tier:2,rounds:599,entered:[]};
+  await db.update(questBattles).set({state:web}).where(eq(questBattles.id,id));
+  const attempt=send(web.revision,{kind:"escapeZone"});
+  const [first,retry]=await Promise.all([api(path,attempt),api(path,attempt)]);
+  assert.deepEqual(first,retry);
+  assert.equal(first.battle.frame.action,true);
+  assert.equal(first.battle.revision,web.revision+1);
+  assert.ok(first.events.some(e=>e.name?.includes("Strength to escape")||e.message?.includes("restrained by web")||e.message?.includes("escapes web")));
+  const resumed=await api(path+"?resume=1");
+  assert.deepEqual(resumed.battle.frame.conditions,first.battle.frame.conditions);
+  assert.equal(resumed.battle.frame.action,true);
+  assert.deepEqual((await api(base)).character.spells.slotsUsed,{2:1,3:1});
+  console.log("Concurrent Web escapes preserve the check, action and slot balances on reload.");
 }finally{await db.$client.end()}

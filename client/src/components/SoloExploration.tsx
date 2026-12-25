@@ -1,4 +1,5 @@
 import {INN_BOSSES} from "@shared/innBosses";
+import {inArea} from "@shared/rulesEngine/area";
 import {litOrInRange,sightMap,traceCover,type SightMap,type Cover} from "@shared/rulesEngine/cover";
 import {reachable,key as movementKey} from "@shared/rulesEngine/battle";
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -508,8 +509,15 @@ export function SoloExploration({
           const blocked=[...combatState.enemies,...combatState.companions??[]].filter(a=>a.currentHp>0)
             .map(a=>({q:a.position.q+origin.q,r:a.position.r+origin.r}));
           const terrain:Record<string,number>={};
-          for(const h of zone.hexes.values())if(h.isWalkable)
-            terrain[movementKey(h)]=(h.movementCost>=2?10:5)+(ids.has("prone")?5:0)+(combatState.dragExtra??0);
+          const area=combatState.spellZone;
+          for(const h of zone.hexes.values())if(h.isWalkable){
+            const p={q:h.q-origin.q,r:h.r-origin.r};
+            const difficult=area&&!area.burned?.includes(movementKey(p))&&(["web","entangle"].includes(area.name)?
+              inArea(area.center,area.center,p,{type:"square",size:20}):
+              ["hunger of hadar","spike growth"].includes(area.name)&&hexDistance(p.q,p.r,area.center.q,area.center.r)<=4)
+              &&traceCover(combatState.sight,area.center,p)!=="total";
+            terrain[movementKey(h)]=(difficult||h.movementCost>=2?10:5)+(ids.has("prone")?5:0)+(combatState.dragExtra??0);
+          }
           for(const {pos} of reachable(combatWorldPos,terrain,blocked,movementRemaining))
             cells.add(hexKey(pos.q,pos.r));
         }
@@ -1016,7 +1024,11 @@ export function SoloExploration({
   const footprint=new Set<string>();
   if(hazard&&hazard.name!=="call lightning"&&hazard.name!=="witch bolt"){
     const q=offsetQ+hazard.center.q,r=offsetR+hazard.center.r;
-    footprint.add(hexKey(q,r));
+    if(!hazard.burned?.includes(movementKey(hazard.center)))footprint.add(hexKey(q,r));
+    if(["entangle","web"].includes(hazard.name))
+      for(let dq=-3;dq<=3;dq++)for(let dr=-3;dr<=3;dr++)
+        if(!hazard.burned?.includes(movementKey({q:hazard.center.q+dq,r:hazard.center.r+dr}))&&inArea({q,r},{q,r},{q:q+dq,r:r+dr},{type:"square",size:20}))
+          footprint.add(hexKey(q+dq,r+dr));
     const radius=hazard.name==="spirit guardians"?3:["spike growth","hunger of hadar"].includes(hazard.name)?4:0;
     if(radius)for(let dq=-radius;dq<=radius;dq++)for(let dr=-radius;dr<=radius;dr++)
       if(hexDistance(0,0,dq,dr)<=radius)footprint.add(hexKey(q+dq,r+dr));

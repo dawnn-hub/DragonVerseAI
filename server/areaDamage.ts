@@ -1,3 +1,4 @@
+import {igniteWeb} from "./zoneRestraints";
 import {zoneEnter} from "./spellZones";
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus,calculateSavingThrow} from "@shared/combatStats";
@@ -20,10 +21,12 @@ import {wildSave} from "./primalFeatures";
 // injury can break concentration or suppress an aura for later targets.
 export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createResolver>,
   spell:SpellEffect,shared:number,dc:number,name:string,origin:Hex,
-  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string){
+  contains:(p:Hex)=>boolean,around?:(p:Hex)=>boolean,pushed?:Set<string>,onlyId?:string,enemyCaster?:string){
   if(b.rules.edition!=="2014"||!spell.damage||!spell.areaOfEffect||
     ["word of radiance","acid splash"].includes(name))return;
   const f=b.frame,stat=spell.save,type=String(spell.damage.type),dice=String(Math.max(0,shared));
+  if(type==="fire"&&!onlyId)
+    igniteWeb(b,p=>contains(p)&&(coverBetween(b,origin,p)!=="total"||!!around?.(p)),r);
   const self={id:"player",position:b.position,currentHp:f.hp,temporaryHp:f.temp,conditions:f.conditions};
   const selfRange=spell.selfOnly||spell.range?.toLowerCase().startsWith("self");
   const hits=[];
@@ -31,7 +34,8 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
   for(const a of [...f.party,self]){
     if(onlyId&&a.id!==onlyId)continue;
     const player=a.id==="player";
-    if((player&&selfRange)||dead(b,a.id)||!contains(a.position))continue;
+    // A self-range cone excludes the caster, who may be an enemy mage.
+    if((player&&selfRange&&!enemyCaster)||dead(b,a.id)||!contains(a.position))continue;
     const cover=coverBetween(b,origin,a.position);
     if(cover==="total"&&!around?.(a.position))continue;
     const npc=!player&&b.levels?profile(b,a):undefined;
@@ -62,7 +66,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
 
   for(const {a,label,half,max} of hits){
     if(a.id==="player"){
-      hurtHero(b,hero,{attacker:hero.name,attack:name,dice,damageType:type,critical:false,
+      hurtHero(b,hero,{attacker:enemyCaster??hero.name,attack:name,dice,damageType:type,critical:false,
         ac:0,total:0,shield:null,dodge:false},false,r,half);
     }else{
       const hit=r.damage([{name,dice,type,magic:true}],a,{half}),prior=a.currentHp;
@@ -70,6 +74,8 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
       a.temporaryHp=hit.temporaryHp;
       if(!a.currentHp)fall(b,a.id,hit.hpLoss-prior,max,r,!prior);
     }
+    if(name.toLowerCase()==="cone of cold"&&dead(b,a.id))
+      r.events.push({kind:"effect",message:label+" · frozen into a statue until thawed"});
     const hp=a.id==="player"?f.hp:a.currentHp;
     r.events.push({kind:"effect",message:label+" · "+name+" · "+hp+" HP remaining"});
   }

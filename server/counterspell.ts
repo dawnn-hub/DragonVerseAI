@@ -151,6 +151,7 @@ export function enemyCast(b:Battle,hero:Character,a:Actor,r:Engine){
   const plan=planEnemySpell(b,a,t=>remaining(b,a,t)>0);
   if(!plan)return false;
   spend(b,a,plan.tier);
+  if(plan.spell==="Fireball"||plan.spell==="Cone of Cold")(b.effects??={})["mage:"+a.id+":lastBlast"]=b.round;
   if(plan.spell==="Fireball")(b.effects??={})["mage:"+a.id+":fireball"]=1;
   const {tiers,shield}=choices(b,hero,a);
   const missile=plan.spell==="Magic Missile"&&!plan.target;

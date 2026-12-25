@@ -1995,7 +1995,7 @@ export default function EchoingThreshold() {
       const last=companions[base.id]??base;
       if(last.currentHp<=0)continue;
       const spent=spentByNpc[base.id]??0;
-      const rested=sing(spent,restMember({...last,con:last.abilityScores.con,spent},long,Math.random,rules.edition),sides,liveDie);
+      const rested=sing(spent,restMember({...last,con:last.abilityScores.con,spent},long,Math.random,rules.edition),sides,liveDie,last.currentHp);
       spentByNpc[base.id]=rested.spent;
       const resources={...last.classResources};
       for(const key of ["actionSurge","secondWind","channelDivinity","kiPoints","wildShapeUses","bardicInspiration"] as const){
@@ -5498,7 +5498,7 @@ export default function EchoingThreshold() {
   useEffect(()=>{aimZone(undefined);setDispelTier(undefined)},[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
   const [step,setStep]=useState<{tier:number;item?:string;label:string}>();
   useEffect(()=>setStep(undefined),[combatState?.battle,combatState?.roundNumber,combatState?.serverPhase]);
-  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
+  const playerAction=useCallback(async(command:Extract<Command,{kind:"feature"|"smite"|"step"|"cast"|"ability"|"lay"|"drink"|"stabilize"|"disengage"|"stand"|"dash"|"shove"|"grapple"|"release"|"escape"|"escapeZone"|"help"|"ready"|"readySpell"|"moveZone"|"dropFocus"}>)=>{
     if(!combatState||resolvingTurns.current)return false;
     const link=linkFor(combatState);
     if(!link)return false;
@@ -5589,7 +5589,7 @@ export default function EchoingThreshold() {
       }
       if(combatState.battleEdition==="2014"&&slug==="spirit guardians")
         return playerAction({kind:"cast",spell:slug,tier:castLevel,target:"player"});
-      if(combatState.battleEdition==="2014"&&["hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
+      if(combatState.battleEdition==="2014"&&["entangle","web","hunger of hadar","spike growth","call lightning","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(slug)){
         aimZone({spell:slug,tier:castLevel,moving:false});
         return false;
       }
@@ -6285,7 +6285,7 @@ export default function EchoingThreshold() {
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"counter",tier:null})}}
             className="m-auto max-w-[min(27rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
             <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}{combatState.counter.targetName&&" at "+combatState.counter.targetName}</h2>
-            {combatState.counter.center&&<p>Blast centered on hex {combatState.counter.center.q}, {combatState.counter.center.r} · 20 ft radius</p>}
+            {combatState.counter.center&&<p>{combatState.counter.spell==="Cone of Cold"?"60 ft cone toward hex ":"20 ft radius around hex "}{combatState.counter.center.q}, {combatState.counter.center.r}</p>}
             <p className="my-3">Level {combatState.counter.tier} · Choose one reaction or let the spell resolve.</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
@@ -6377,15 +6377,18 @@ export default function EchoingThreshold() {
             <p className="text-sm text-red-200">Paralyzed · Constitution save at turn end</p>}
           {isPlayerTurnGlobal&&combatState.playerCurrentHp>0&&!cannotAct(active(combatState.playerConditions))&&
             <div className="mt-1 flex flex-wrap justify-center gap-1 pointer-events-auto">
-              <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
-              {combatState.cunning&&!combatState.playerBonusUsed&&
+              <span className="text-xs self-center text-stone-300">{active(combatState.playerConditions).has("restrained")||active(combatState.playerConditions).has("grappled")?0:Math.max(0,(combatState.walkSpeed??30)-combatState.playerMovementUsed)} ft left</span>
+              {combatState.playerConditions?.some(s=>s.id==="restrained"&&s.source==="inn-zone")&&
+                <Button variant="outline" size="sm" disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
+                  onClick={()=>void playerAction({kind:"escapeZone"})}>Escape {combatState.spellZone?.name} · STR check · Action</Button>}
+              {combatState.cunning&&!combatState.playerBonusUsed&&!active(combatState.playerConditions).has("restrained")&&!active(combatState.playerConditions).has("grappled")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
                   onClick={()=>void playerAction({kind:"dash",bonus:true})}>Dash · Bonus</Button>}
               {active(combatState.playerConditions).has("grappled")&&
                 <Button variant="outline" size="sm" className="h-7 text-xs text-amber-200"
                   disabled={turnBusy||combatState.playerActionUsed||!!combatState.attacksUsed}
                   onClick={()=>void playerAction({kind:"escape"})}>Escape grapple · Action</Button>}
-              {!active(combatState.playerConditions).has("grappled")&&active(combatState.playerConditions).has("prone")&&
+              {!active(combatState.playerConditions).has("grappled")&&!active(combatState.playerConditions).has("restrained")&&active(combatState.playerConditions).has("prone")&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-rose-200"
                   disabled={turnBusy||combatState.playerMovementUsed>Math.ceil((combatState.walkSpeed??30)/2)}
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}

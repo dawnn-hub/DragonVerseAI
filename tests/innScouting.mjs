@@ -83,3 +83,16 @@ for(const cls of ["rogue","ranger"]){
   assert.equal(sing(2,member,6,()=>assert.fail()),member);
 }
 console.log("Hide, Vanish, stealth, camouflage, awareness, favored checks, rest pools and Song of Rest passed");
+
+{
+  const {b}=scenario();
+  b.frame.focus={spellName:"web",spellLevel:2,roundsCast:0};
+  b.spellZone={name:"web",tier:2,center:{...b.position},entered:[],rounds:10,dc:13};
+  b.effects={hidden:10};
+  b.frame.conditions=[{id:"hidden",source:"mira",duration:-1,name:"Hidden"}];
+  const faces=[18,2];
+  assert.equal(detectHidden(b,"g",createResolver(()=>faces.shift())),false);
+  assert.equal(faces.length,0);
+  b.spellZone.burned=["0,0"];
+  assert.equal(detectHidden(b,"g",createResolver(()=>18)),true);
+}

@@ -57,8 +57,10 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     const r=createResolver(die),sides=pool.sides;
     const roll=r.roll("Hit Die",sides,1,getAbilityMod(sheet.hero.con));
     const next=sing(v.spent,{spent:v.spent+1,currentHp:Math.min(maxHp,v.hp+Math.max(0,roll.total)),maxHp},
-      v.song??0,n=>r.roll("Song of Rest",n).kept);
-    return {vitals:{...v,...dieLedger(pools),hp:next.currentHp,spent:next.spent,song:0},events:r.events};
+      v.song??0,n=>r.roll("Song of Rest",n).kept,v.hp);
+    // A zero-healing die is still spent. Keep the song for the first
+    // successful recovery during this same rest, even across a reload.
+    return {vitals:{...v,...dieLedger(pools),hp:next.currentHp,spent:next.spent,song:next.currentHp>v.hp?0:v.song??0},events:r.events};
   }
   if(action.kind==="cast"&&getSpellEffect(action.spell)?.type!=="healing")throw new RangeError("Choose a healing spell");
   // A self-only frame lets field healing use the combat spell and potion checks.

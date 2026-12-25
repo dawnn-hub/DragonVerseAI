@@ -35,8 +35,18 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
     charges[recovery]=1;
   }
   if(long){
-    for(let i=1;i<=5;i++)if(charges[grant(i)]){
-      slotsMax[i]=Math.max(0,(slotsMax[i]??0)-charges[grant(i)]);
+    // Flexible Casting writes the same temporary grant to the spellbook
+    // and resource journal. A restored character can have only one copy.
+    // Never infer a grant just because a custom maximum exceeds the table.
+    // Derived multiclass maxima include only book-recorded grants. A
+    // journal-only debit there would remove a normal class slot.
+    const custom=sorcerer===hero.level&&book.slotsMax&&Object.keys(book.slotsMax).length;
+    for(let i=1;i<=5;i++){
+      const bonus=book.bonusSlots?.[i]??0;
+      const created=edition!=="2014"?charges[grant(i)]??0:
+        sorcerer<2?0:custom?charges[grant(i)]??bonus:bonus;
+      if(!Number.isSafeInteger(created)||created<=0)continue;
+      slotsMax[i]=Math.max(0,(slotsMax[i]??0)-created);
       if(!slotsMax[i])delete slotsMax[i];
     }
     for(const k of Object.keys(charges))if(k.startsWith("arcane:"))delete charges[k];
@@ -51,7 +61,7 @@ export function arcaneRest(hero:Character,resources:Resources,long:boolean,tiers
     const purePact=classLevels(hero).warlock===hero.level;
     const restored={...book,slotsMax,slotsUsed:long||purePact?{}:slotsUsed};
     delete restored.pactUsed;
-    if(long)delete restored.bonusSlots;
+    if(long&&sorcerer>=2)delete restored.bonusSlots;
     hero.spells=restored;
   }
 }

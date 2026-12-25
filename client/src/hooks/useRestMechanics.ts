@@ -1,3 +1,4 @@
+import {classLevels} from "@shared/rulesEngine/classLevels";
 import type { Character } from "@shared/schema";
 import type { QueryClient } from "@tanstack/react-query";
 import type {Battle} from "@shared/rulesEngine/battle";
@@ -26,7 +27,10 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
     }
     pending.current = true;
     try {
-      const restoreSlots = long || arcaneRecovery.length>0 || character.class.toLowerCase() === "warlock";
+      // Pact slots can belong to a secondary class. Refresh the same book
+      // that arcaneRest updated, regardless of which class was taken first.
+      const pact = !!classLevels(character).warlock;
+      const restoreSlots = long || arcaneRecovery.length>0 || pact;
       if(retry.current?.id!==character.id||retry.current.long!==long){
         retry.current={id:character.id,long,body:JSON.stringify({requestId:crypto.randomUUID(),long,edition,resources,hp,spent,arcaneRecovery})};
       }
@@ -45,7 +49,8 @@ export function useRestMechanics({character, queryClient, toast, edition, resour
         queryClient.invalidateQueries({queryKey:[key,character.id]})));
       toast({title:long ? "Long Rest Complete" : "Short Rest Complete",
         description:long ? "Eight hours pass. Eligible party members recover HP and spell slots." : "One hour passes. Choose how many Hit Dice to spend." +
-          (arcaneRecovery.length?" Arcane Recovery restored the selected slots.":restoreSlots ? " Pact slots restored." : "")});
+          (arcaneRecovery.length?" Arcane Recovery restored the selected slots.":"") +
+          (pact?" Pact slots restored.":"")});
     } catch {
       toast({title:"Rest failed", description:"Could not save the party’s recovery. Try again.",variant:"destructive"});
     } finally { pending.current=false; }

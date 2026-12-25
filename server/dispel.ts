@@ -1,3 +1,4 @@
+import {cleanupZone} from "./spellZones";
 import {reveal} from "./opportunity";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import {hexDistance} from "@shared/combatAI";
@@ -70,7 +71,7 @@ export function dispel(b:Battle,hero:Character,id:string,tier:number,source:stri
     const success=tier>=e.tier||r.roll("Dispel Magic · "+e.name+" · DC "+dc,20,low?2:1,mod,low?"low":"sum").total>=dc;
     r.events.push({kind:"effect",message:target.name+" · "+e.name+(success?" dispelled":" resisted Dispel Magic")});
     if(!success)continue;
-    if(id===zoneId){delete b.spellZone;delete f.focus;}
+    if(id===zoneId){delete b.spellZone;delete f.focus;cleanupZone(b);}
     else if(actor){
       actor.conditions=actor.conditions.filter(c=>c!==e.condition);
       if(f.focus&&e.condition.source===hero.id&&SPELL_TO_BUFF_MAP[normalize(f.focus.spellName)]===e.condition.id&&
