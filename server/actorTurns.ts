@@ -1,5 +1,6 @@
 import {goblinHide} from "./goblinHide";
 import {webHit,webbed} from "./spiderWeb";
+import {spiderVenom} from "./spiderBite";
 import {lifeDrain} from "./lifeDrain";
 import {stampRevival} from "./revivalClock";
 import {escapeSpider} from "./webEscape";
@@ -23,7 +24,7 @@ import {approachesFear,attackVision,sees,threatens} from "./battleVision";
 import {monsterDamage,regenerate,pruneEnemyFocus} from "./monsterDamage";
 import {release,tryEscape,grabProneHero} from "./grapple";
 import {offerRebuke,rebuke} from "./rebuke";
-import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush} from "./mounted";
+import {mountedStep,mountedCheck,mountedStart,mountActor,mountId,mountedEnd,mountedHeal,mountedHit,mountedAC,mountedRedirect,mountedSave,mountedPush,mountedVenom} from "./mounted";
 import {crossesForce,coverBetween} from "@shared/rulesEngine/cover";
 import {walkSpeed} from "./enemySpeed";
 import {warCaster,cancelReadiedSpell,releaseSpell,healOnEntry} from "./readiedSpell";
@@ -493,6 +494,8 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     release(b,r.events,"grappler incapacitated");
   }
   block?.finish();
+  if(p.attack==="Bite"&&p.attackerId&&b.monsters.some(m=>m.id===p.attackerId&&m.template==="spider"))
+    spiderVenom(b,hero,"player",r);
   if(hit.total>0&&p.attackerId)offerRebuke(b,hero,p);
 }
 
@@ -767,11 +770,13 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
       parts.push({name:"Surprise Attack",dice:"2d6",type:weapon.damageType});
   }
   const touch=m.id==="fire_elemental"&&weapon.name==="Touch";
+  const spiderBite=b.rules.edition==="2014"&&m.id==="spider"&&weapon.name==="Bite";
   if(target.id===mountId){
     if(web)return webHit(b,target.id,a.id,r);
     if(touch)ignite(b,target.id,r);
     const damage=r.damage(parts,target,{critical:hit.critical});
     mountedHit(b,hero,r,damage.hpLoss,proneDC,ghoulClaws);
+    if(spiderBite)mountedVenom(b,hero,r);
     if(weapon.name==="Life Drain")lifeDrain(b,hero,target.id,a.id,damage.total,r);
     return;
   }
@@ -789,6 +794,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
     if(ghoulClaws&&(target.currentHp||damage.hpLoss-prior<profile(b,target).maxHp))claws(b,hero,target.id,r);
     if(target.currentHp&&proneDC)knockdown(b,hero,target,proneDC,r);
     if(!target.currentHp)fall(b,target.id,damage.hpLoss-prior,profile(b,target).maxHp,r,!prior,hit.critical);
+    if(spiderBite)spiderVenom(b,hero,target.id,r);
     if(weapon.name==="Life Drain")lifeDrain(b,hero,target.id,a.id,damage.total,r);
     return;
   }

@@ -61,7 +61,10 @@ export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,ter
     else f.hp+=amount;
     if(amount&&b.deathSaves)delete b.deathSaves[target.id];
     const actor=ally??f;
+    const venom=!plan.modern&&actor.conditions.some((s,i)=>
+      indices.has(i)&&s.id==="poisoned"&&s.source==="inn-spider-venom");
     actor.conditions=actor.conditions.filter((s,i)=>{
+      if(venom&&s.id==="paralyzed"&&s.source==="inn-spider-venom")return false;
       if(!indices.has(i))return true;
       if(s.source==="Ghoul claws"&&b.clawTurns)delete b.clawTurns[target.id];
       log("Lay on Hands · "+target.name+" recovered from "+s.name);

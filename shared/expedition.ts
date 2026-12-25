@@ -29,6 +29,8 @@ export type TravelGuardian=Pick<TravelZone,"tier"|"dc"|"savedAt"|"until"|"quest"
   id:string;cells:{q:number;r:number}[];dealt:number
 };
 export type InnVitals={
+  // Absolute game-time expiries for the hero and permanent recruits.
+  venom?:Record<string,number>;
   // Server-owned Life Drain reductions for the hero and recruits.
   drain?:Record<string,number>;
   guardianEffects?:TravelGuardian[];

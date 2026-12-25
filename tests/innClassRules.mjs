@@ -239,3 +239,23 @@ test("after shaking Slow a fighter wizard may finish the paid spell with Action 
   assert.equal(b.resources.surges,1);
   assert.deepEqual(pc.spells.slotsUsed,{3:1});
 });
+
+test("Lay on Hands neutralizes only the selected spider venom and its linked paralysis",()=>{
+  const b=fixture(),a=companion(b);
+  a.conditions=[status("paralyzed","inn-spider-venom"),status("poisoned","other"),
+    status("poisoned","inn-spider-venom"),status("paralyzed","Ghoul claws")];
+  act(b,lay(a.id,0,[2]),1,paladin);
+  assert.deepEqual(a.conditions,[status("poisoned","other"),status("paralyzed","Ghoul claws")]);
+  assert.equal(b.resources.lay,5);
+  assert.equal(b.frame.action,true);
+});
+
+test("spider venom blocks self care while paralyzed, not rescue or care after expiry",()=>{
+  const v={hp:14,spent:0,venom:{player:800}};
+  const input={edition:"2014",action:{kind:"drink",name:"Potion of Healing"}};
+  const pc={...hero,inventory:[{name:"Potion of Healing",type:"potion",quantity:2}]};
+  assert.throws(()=>care(pc,v,input,()=>1,799),/Paralyzed/);
+  assert.equal(pc.inventory[0].quantity,2);
+  assert.equal(care(pc,{...v,hp:0},{edition:"2014",action:{kind:"rescue"}},()=>1,799).vitals.hp,1);
+  assert.ok(care(pc,v,input,()=>1,800).vitals.hp>14);
+});

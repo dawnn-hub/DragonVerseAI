@@ -1,3 +1,4 @@
+import {venomParalyzes,activeVenom} from "./venomLedger";
 import {enterEffects} from "./innOngoing";
 import {wearsPeriapt} from "./innWoundClosure";
 import {clearDrain,drainedMaximum,waitForRecovery} from "./partyRecovery";
@@ -80,6 +81,9 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   if(!maxHp)throw new RangeError("Seek aid at the Inn.");
   if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
   if(!v.hp||v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
+  if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
+     activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
+    throw new RangeError("Paralyzed by spider venom. Rest before taking an action.");
   if(action.kind==="die"){
     if(v.rest!==action.rest||v.spent!==action.expected||v.spent>=hero.level)throw new RangeError("Hit Die unavailable for this rest");
     const pools=hitDice(hero,v);

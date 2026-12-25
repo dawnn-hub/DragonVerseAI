@@ -63,7 +63,10 @@ assert.equal(restored.initiative.currentIndex,(count+1)%restored.initiative.comb
 assert.throws(()=>advanceBattle(restored,fight.terrain,wizard,{kind:"react",choice:"shield"},()=>1));
 const pass=advanceBattle(state,fight.terrain,wizard,{kind:"react",choice:"pass"},()=>1);
 assert.ok(state.frame.hp<21);
-assert.equal(pass.events.filter(e=>e.kind==="roll"&&e.sides===20).length,0);
+// Passing resolves the spider's saving throw, never a second attack roll.
+const postHitRolls=pass.events.filter(e=>e.kind==="roll"&&e.sides===20);
+assert.equal(postHitRolls.length,1);
+assert.match(postHitRolls[0].name,/Giant Spider venom save/);
 console.log("Interrupt, reload, Shield, pass and single reaction passed");
 
 // Optional integration check. Use a disposable development database.

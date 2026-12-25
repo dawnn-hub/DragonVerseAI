@@ -1,4 +1,5 @@
 import {carryGuardians} from "./guardianTravel";
+import {carryVenom} from "./venomLedger";
 import {gameMs,carryEffects,revealInField} from "./innOngoing";
 import {lookupSpellClasses} from "./spellSlots";
 import type {Express,RequestHandler} from "express";
@@ -18,6 +19,7 @@ import {createHash,randomInt} from "node:crypto";
 import {db} from "./storage";
 
 function carryTravel(v:InnVitals,prior:InnVitals|null|undefined,hero:Parameters<typeof carryEffects>[2],now:number){
+  carryVenom(v,prior,now);
   carryEffects(v,prior,hero,now);
   carryGuardians(v,prior,now);
   // Care can replace the whole vitals record. Never restart a spell clock.

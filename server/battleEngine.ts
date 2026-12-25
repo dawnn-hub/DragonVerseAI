@@ -8,6 +8,7 @@ import {enterZone,leaveZone} from "./zoneTravel";
 import {enterGuardians,leaveGuardians,guardianTerrain} from "./guardianTravel";
 import {enterWeapon,leaveWeapon} from "./spiritualTravel";
 import {enterRevivals} from "./revivalClock";
+import {enterVenom,venomPoisons,activeVenom} from "./venomLedger";
 import type {InnVitals,TravelPack,TravelZone,TravelWeapon} from "@shared/expedition";
 import {enterSummons,leaveSummons} from "./summonTravel";
 import {enterFocus,syncMageArmor} from "./innOngoing";
@@ -80,7 +81,7 @@ export function entryComponent(costs:Record<string,number>){
 // commands or initiative rolls. Every encounter still checks quest ownership.
 const plans=new Map<string,ReturnType<QuestOrchestrator["getState"]>>();
 // Only server code may supply the clock and the expedition transfer.
-type Travel={now:number;drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
+type Travel={now:number;venom?:InnVitals["venom"];drain?:InnVitals["drain"];guardianEffects?:InnVitals["guardianEffects"];allies?:InnVitals["allies"];weaponEffect?:TravelWeapon;pack?:TravelPack;zoneEffect?:TravelZone};
 export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["frame"]["conditions"]=[],travel?:Travel){
   const sheet=resolveCharacter(hero);
   hero=sheet.hero;
@@ -143,8 +144,13 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
     const dexMod=getAbilityMod(dex);
-    const {bonus,mode}=type==="player"?initiativeRules(hero,input.rules.edition,surprised.has(id)):
+    const {bonus,mode:baseMode}=type==="player"?initiativeRules(hero,input.rules.edition,surprised.has(id)):
       {bonus:0,mode:input.rules.edition==="2024"&&surprised.has(id)?"low" as const:"sum" as const};
+    // Initiative is a Dexterity check. Advantage cancels all sources of
+    // disadvantage, including poison combined with untrained armor.
+    const poisoned=input.rules.edition==="2014"&&type!=="enemy"&&travel&&
+      activeVenom(travel.venom?.[id],travel.now)&&(type!=="player"||venomPoisons(hero));
+    const mode=poisoned?(type==="player"&&sheet.initiativeAdvantage?"sum":"low"):baseMode;
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
     const initiative=roller.roll(name+" · Initiative"+label,20,mode==="sum"?1:2,dexMod+bonus,mode).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
@@ -230,6 +236,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     for(const c of ongoing)if(battle.frame.conditions.includes(c)||battle.frame.party.some(a=>a.conditions.includes(c)))
       roller.events.push({kind:"effect",message:c.name+" continues · "+c.duration+" rounds remaining"});
   }
+  if(travel?.venom)enterVenom(battle,travel.venom,travel.now,roller.events,hero);
   if(guardians.length)battle.guardians=guardians;
   if(travel)enterRevivals(battle,travel.allies,travel.now);
   syncSight(battle,hero);

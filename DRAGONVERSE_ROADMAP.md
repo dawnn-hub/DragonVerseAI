@@ -4,6 +4,14 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Inn combat, December 25, from 18ca4c6f
+
+- [2014 Giant Spider Bite](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-g#GiantSpider) resolves piercing first, then DC 11 Constitution for 2d8 poison or half. A blocked attack has no venom roll. The save-based damage is separate from critical weapon dice and Uncanny Dodge. If the poison drops a living hero or recruit to zero, they stabilize. Venom can keep them [poisoned and paralyzed](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/appendix-a-conditions) for an hour even after healing. Summoned spirits disappear at zero.
+- The server preserves partial rounds and tracks game time between encounters, including for absent recruits. Poison affects initiative and paralysis blocks field casting and drinking. Lesser Restoration and [Lay on Hands](https://www.dndbeyond.com/classes/4-paladin) can neutralize this poison and lift only its own paralysis. The Inn treats the paralysis as dependent on the active venom. Combat and field checks use character sheet immunities.
+- **Mount limitation.** Mounts make the save and take the separate damage but still fall at zero. Add an item-specific stable state for venom, persist its clock and allow healing and poison removal at zero. Keep mounting, movement, selection and resource recovery consistent. Also correct legacy bestiary text that describes a failed-save margin instead of a poison knockout, without changing other modes.
+- TypeScript and all 685 combat tests passed with zero skips. Disposable PostgreSQL battle, innWebReplay, innDrainReplay and innVenomReplay passed. The venom fixture applied deterministic critical bites in a generated encounter, then used the live API for duplicate withdrawal, rescue at 1 HP, blocked casting without spending a slot, dismissal, rehire, concurrent short rest, casting after expiry and reload. The old Shield-pass test expected no d20 roll. It now requires exactly one venom save and no new attack roll.
+- **Combat remains incomplete.** Next address the mount exception, other persistent conditions, field revival, remaining reaction choices and spell targets, movement through occupied spaces, independent mounts, summoned creature options, interrupted rests, expedition authority and campaign play. No art clearance.
+
 ### Inn combat, December 25, from a0f9a89d
 
 - [Giant Spider](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monster-stat-blocks-g#GiantSpider) Web uses a ranged weapon attack at 30/60 feet. The spider spends it even on a miss or a Shield block. Each spider rolls its own [recharge](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/monsters#LimitedUsage) at turn start. Web Walker ignores the Web spell's movement penalties. Web Sense locates a hidden hero on connected unburned strands without conferring sight.

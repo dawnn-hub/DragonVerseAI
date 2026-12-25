@@ -14,7 +14,13 @@ type Cast=Extract<Command,{kind:"cast"}>;
 type Status=Frame["conditions"][number];
 const spell="Lesser Restoration";
 const curable=new Set(["diseased","blinded","blindness","deafened","paralyzed","hold_person","poisoned"]);
-const eligible=(c:Status)=>c.duration!==0&&curable.has(c.id);
+const venom="inn-spider-venom";
+const linked=(c:Status)=>c.id==="paralyzed"&&c.source===venom;
+const poisoned=(c:Status)=>c.id==="poisoned"&&c.source===venom&&c.duration!==0;
+// Spider paralysis lasts only while the target is poisoned in this way.
+// Offer one poison cure. Leave unrelated poisons and paralysis untouched.
+const eligible=(c:Status,conditions:Status[])=>c.duration!==0&&curable.has(c.id)&&
+  !(linked(c)&&conditions.some(poisoned));
 const identity=({id,name,source}:Status)=>({id,name,source});
 
 function recipients(b:Battle){
@@ -28,7 +34,7 @@ function label(b:Battle,id:string){
 
 export function restorationOptions(hero:Character,b:Battle):FeatureOption[]{
   if(b.rules.edition!=="2014")return [];
-  const affected=recipients(b).filter(a=>a.conditions.some(eligible));
+  const affected=recipients(b).filter(a=>a.conditions.some(c=>eligible(c,a.conditions)));
   if(!affected.length)return [];
   const {book,max,used}=spellBudget(hero,"2014");
   const domain=lifeSpellSource(hero,spell,"2014");
@@ -51,10 +57,11 @@ export function restorationOptions(hero:Character,b:Battle):FeatureOption[]{
     const reason=blocked??(hexDistance(b.position,a.position)*5>range?"Move within "+range+" ft":
       coverBetween(b,b.position,a.position)==="total"?"Total cover":undefined);
     for(const [i,c] of a.conditions.entries()){
-      if(!eligible(c))continue;
-      const nth=a.conditions.slice(0,i).filter(s=>eligible(s)&&s.name===c.name).length+1;
+      if(!eligible(c,a.conditions))continue;
+      const nth=a.conditions.slice(0,i).filter(s=>eligible(s,a.conditions)&&s.name===c.name).length+1;
+      const name=poisoned(c)?"Spider venom"+(a.conditions.some(linked)?" and paralysis":""):c.name+(nth>1?" #"+nth:"");
       for(const tier of tiers.length?tiers:[2])options.push({id:"restore:"+tier+":"+i+":"+a.id,cost,reason,
-        label:spell+" · "+label(b,a.id)+" · "+c.name+(nth>1?" #"+nth:"")+" · Level "+tier});
+        label:spell+" · "+label(b,a.id)+" · "+name+" · Level "+tier});
     }
   }
   return options;
@@ -64,8 +71,9 @@ export function restorationOptions(hero:Character,b:Battle):FeatureOption[]{
 // retains the original affliction even if other conditions move or expire.
 export function restorationCast(id:string,b:Battle):Cast{
   const match=/^restore:([2-9]):(\d{1,2}):(.+)$/.exec(id);
-  const effect=match&&recipients(b).find(a=>a.id===match[3])?.conditions[Number(match[2])];
-  if(b.rules.edition!=="2014"||!match||!effect||!eligible(effect))throw new RangeError("Choose an active affliction");
+  const conditions=match&&recipients(b).find(a=>a.id===match[3])?.conditions;
+  const effect=match&&conditions?.[Number(match[2])];
+  if(b.rules.edition!=="2014"||!match||!conditions||!effect||!eligible(effect,conditions))throw new RangeError("Choose an active affliction");
   return {kind:"cast",spell,tier:Number(match[1]),target:match[3],restore:identity(effect)};
 }
 
@@ -73,7 +81,7 @@ export function prepareRestoration(b:Battle,c:Cast,range:number){
   const a=recipients(b).find(t=>t.id===c.target);
   if(!a||hexDistance(b.position,a.position)*5>range)throw new RangeError("Choose an ally in range");
   requirePath(b,b.position,a.position);
-  const choices=a.conditions.filter(eligible),wanted=c.restore;
+  const choices=a.conditions.filter(s=>eligible(s,a.conditions)),wanted=c.restore;
   const condition=wanted?choices.find(s=>s.id===wanted.id&&s.name===wanted.name&&s.source===wanted.source):
     choices.length===1?choices[0]:undefined;
   if(!condition)throw new RangeError("Choose one eligible affliction under Combat features");
@@ -81,7 +89,7 @@ export function prepareRestoration(b:Battle,c:Cast,range:number){
     if(a.id===mountId)delete b.mount!.paralysis;
     else{
       const holder=a.id==="player"?b.frame:a;
-      holder.conditions=holder.conditions.filter(s=>s!==condition);
+      holder.conditions=holder.conditions.filter(s=>s!==condition&&!(poisoned(condition)&&linked(s)));
       if(condition.id==="paralyzed"&&condition.source==="Ghoul claws"&&b.clawTurns)delete b.clawTurns[a.id];
     }
     return spell+" · "+label(b,a.id)+" · "+condition.name+" ends";

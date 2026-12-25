@@ -1509,3 +1509,90 @@ test("a conjured polar bear uses its own Strength to break webbing without attac
   assert.ok(events.some(e=>e.name?.includes("Strength to escape spider webbing")));
   assert.ok(!events.some(e=>e.kind==="attack"));
 });
+
+import {mountedVenom} from "../server/mounted.ts";
+import {prepareRestoration,restorationCast} from "../server/innRestoration.ts";
+import {spiderVenom} from "../server/spiderBite.ts";
+test("a critical spider Bite rolls 2d8 poison only once and the horse makes its own DC 11 Constitution save",()=>{
+  for(const save of [9,10]){
+    const {pc,b,run}=setup();
+    run(mount);
+    b.monsters[0].template="spider";
+    b.frame.enemies[0].position=at(1);
+    const faces=[20,1,1,save,2,3];
+    const r=createResolver(()=>faces.shift());
+    monsterAttack(b,pc,b.frame.enemies[0],mountActor(b),MONSTER_REGISTRY.spider.attacks[0],r);
+    assert.equal(faces.length,0);
+    assert.deepEqual(r.events.filter(e=>e.kind==="roll").map(e=>e.faces),[[20],[1,1],[save],[2,3]]);
+    assert.ok(r.events.some(e=>e.kind==="save"&&e.message.includes("vs DC 11")));
+    assert.equal(b.mount.hp,save===9?3:6);
+    assert.equal(b.resources.features["mount:damage:horse"],save===9?10:7);
+    assert.equal(b.frame.hp,50);
+    assert.equal(b.mount.paralysis,undefined);
+  }
+});
+test("mount venom respects Death Ward, dismounts once on a fall and skips already fallen mounts and preview",()=>{
+  const {pc,b,run}=mountedCleric();
+  run(wardHorse);
+  const r=createResolver(n=>n===20?1:8);
+  mountedVenom(b,pc,r);
+  assert.equal(b.mount.hp,1);
+  assert.equal(b.mount.riding,true);
+  assert.ok(!mountActor(b).conditions.some(c=>c.id==="death_ward"));
+  mountedVenom(b,pc,r);
+  assert.equal(b.mount.hp,0);
+  assert.equal(b.mount.riding,false);
+  assert.equal(r.events.filter(e=>e.kind==="reaction").length,1);
+  assert.equal(b.resources.features["mount:fallen:horse"],1);
+  mountedVenom(b,pc,createResolver(()=>assert.fail()));
+  const other=mountedCleric();
+  other.b.rules.edition="2024";
+  mountedVenom(other.b,other.pc,createResolver(()=>assert.fail()));
+});
+test("Lesser Restoration cures a fallen companion's spider poison and linked paralysis only, without waking them",()=>{
+  const {b,pc,run,healer}=ridingWithSolara();
+  b.phase="player";
+  b.initiative.currentIndex=0;
+  Object.assign(pc,{class:"cleric",wis:17,spells:{prepared:["Lesser Restoration"],slotsMax:{2:1},slotsUsed:{}}});
+  healer.currentHp=1;
+  spiderVenom(b,pc,healer.id,createResolver(()=>1));
+  assert.deepEqual(healer.conditions.filter(c=>c.source==="inn-spider-venom").map(c=>c.id),["poisoned","paralyzed"]);
+  healer.conditions.push({id:"poisoned",source:"other",duration:3,name:"Poisoned"},
+    {id:"paralyzed",source:"Ghoul claws",duration:-1,name:"Paralyzed"});
+  b.clawTurns={[healer.id]:4};
+  const position=healer.conditions.findIndex(c=>c.id==="poisoned");
+  const menu=innMenu(pc,b,terrain).filter(o=>o.id.startsWith("restore:2:"));
+  assert.equal(menu.length,3);
+  assert.ok(menu.some(o=>o.label.includes("Spider venom and paralysis")));
+  const choose=(i)=>({kind:"feature",id:"restore:2:"+i+":"+healer.id});
+  assert.throws(()=>run(choose(position+1)),/active affliction/);
+  assert.throws(()=>run({kind:"cast",spell:"Lesser Restoration",tier:2,target:healer.id,
+    restore:{id:"paralyzed",name:"Paralyzed",source:"inn-spider-venom"}}),/eligible affliction/);
+  assert.deepEqual(pc.spells.slotsUsed,{});
+  run(choose(position));
+  const ally=b.frame.party.find(a=>a.id===healer.id);
+  assert.equal(ally.currentHp,0);
+  assert.ok(b.deathSaves[ally.id].stable);
+  assert.deepEqual(ally.conditions.filter(c=>["poisoned","paralyzed"].includes(c.id)).map(c=>c.source),["other","Ghoul claws"]);
+  assert.equal(b.clawTurns[ally.id],4);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1});
+});
+test("restoration links both spider conditions on the hero and a summoned beast, without allowing a paralyzed hero to cast",()=>{
+  const {pc,b,run}=setup();
+  Object.assign(pc,{class:"druid",wis:18,spells:{prepared:["Conjure Animals","Lesser Restoration"],slotsMax:{2:2,3:2},slotsUsed:{}}});
+  run({kind:"cast",spell:"Conjure Animals",tier:3,beast:"polar_bear",center:at(1),target:"ground"},10);
+  nextCastTurn(b);
+  const spider=[{id:"poisoned",name:"Poisoned",duration:600,source:"inn-spider-venom"},
+    {id:"paralyzed",name:"Paralyzed",duration:600,source:"inn-spider-venom"}];
+  const spirit=b.frame.party[0];
+  spirit.conditions.push(...structuredClone(spider));
+  run({kind:"cast",spell:"Lesser Restoration",tier:2,target:spirit.id});
+  assert.deepEqual(spirit.conditions,[]);
+  nextCastTurn(b);
+  b.frame.conditions.push(...spider);
+  const cast=restorationCast("restore:2:0:player",b);
+  assert.throws(()=>run(cast),/Cannot act/);
+  assert.deepEqual(pc.spells.slotsUsed,{2:1,3:1});
+  prepareRestoration(b,cast,5).apply();
+  assert.deepEqual(b.frame.conditions,[]);
+});

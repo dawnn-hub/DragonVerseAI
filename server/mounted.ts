@@ -398,6 +398,19 @@ export function mountedHit(b:Battle,hero:Character,r:Engine,loss:number,proneDC?
   }
   mountedCheck(b,hero,r);
 }
+// Bite's poison has a separate Constitution save, so a critical piercing
+// hit never doubles its dice. A mount already fallen from the bite cannot
+// take the follow-up packet or prompt a second dismount.
+export function mountedVenom(b:Battle,hero:Character,r:Engine){
+  const a=mountActor(b);
+  if(!a)return;
+  const half=mountedSave(b,hero,r,"con",11,0);
+  const hit=r.damage([{name:"Giant Spider venom",type:"poison",dice:"2d8"}],a,{half});
+  mountedHit(b,hero,r,hit.hpLoss);
+  if(!b.mount!.hp)r.events.push({kind:"effect",message:b.mount!.name+
+    " · fallen at 0 HP · the Inn does not yet support stable, poisoned mounts"});
+}
+
 export function mountedEnd(b:Battle,hero:Character,r:Engine){
   const m=b.mount;
   if(!m?.hp||!m.paralysis)return;

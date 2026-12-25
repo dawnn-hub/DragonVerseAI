@@ -652,3 +652,102 @@ test("a spent, stunned spider rolls recharge once on its own turn without restor
   assert.equal(attacksIn(log).length,0);
   assert.deepEqual(b.webSpent,["other"]);
 });
+
+const venomSource="inn-spider-venom";
+function bite(pc=hero,hp=50){
+  const {b,a}=spinner(1,pc);
+  b.frame.hp=hp;
+  function hit(save=1,face=14,target=heroActor(b)){
+    let first=true;
+    const r=createResolver(n=>{
+      if(n===8)return 4;
+      if(first){first=false;return face;}
+      return save;
+    },b.rules);
+    monsterAttack(b,pc,a,target,MONSTER_REGISTRY.spider.attacks[0],r,true);
+    return r.events;
+  }
+  return {b,a,hit};
+}
+test("Giant Spider Bite rolls DC 11 CON after damage, halves venom on a save and only doubles the weapon on a crit",()=>{
+  for(const [save,face,loss] of [[1,14,15],[20,14,11],[1,20,19],[1,1,0]]){
+    const {b,hit}=bite();
+    const log=hit(save,face);
+    assert.equal(b.frame.hp,50-loss);
+    assert.equal(log.filter(e=>e.kind==="save"&&e.message.includes("DC 11")).length,loss?1:0);
+    assert.equal(b.frame.conditions.some(c=>c.source===venomSource),false);
+    if(loss)assert.equal(log.find(e=>e.name==="Giant Spider venom").faces.length,2);
+  }
+  const preview=bite();
+  preview.b.rules.edition="2024";
+  preview.hit();
+  assert.equal(preview.b.frame.hp,43);
+});
+test("Spider venom respects racial advantage, resistance, Purity of Body and temporary HP",()=>{
+  const dwarf=bite({...hero,race:"dwarf"});
+  const log=dwarf.hit();
+  assert.equal(dwarf.b.frame.hp,39);
+  assert.equal(log.find(e=>e.name?.includes("Poison resilience")).faces.length,2);
+  for(const pc of [{...hero,race:"yuan-ti pureblood"},{...hero,class:"monk",level:10}]){
+    const {b,hit}=bite(pc);
+    hit();
+    assert.equal(b.frame.hp,43);
+  }
+  const buff=bite();
+  buff.b.frame.conditions.push({id:"protection_from_poison",name:"Protection from Poison",duration:10,source:"pc"});
+  buff.b.frame.temp=10;
+  buff.hit(20);
+  assert.equal(buff.b.frame.hp,50);
+  assert.equal(buff.b.frame.temp,1);
+});
+test("only a venom drop stabilizes, even when saved for half. Healing does not end paralysis",()=>{
+  for(const hp of [5,10,16]){
+    const {b,hit}=bite(hero,hp);
+    hit(20);
+    if(hp===10){
+      assert.ok(b.deathSaves.player.stable);
+      b.frame.hp=3;
+      const effects=b.frame.conditions.filter(c=>c.source===venomSource);
+      assert.deepEqual(effects.map(c=>c.id),["poisoned","paralyzed"]);
+      assert.ok(effects.every(c=>c.duration===600));
+    }else{
+      assert.equal(b.frame.conditions.some(c=>c.source===venomSource),false);
+      if(hp===5)assert.equal(b.deathSaves.player.failures,1);
+    }
+  }
+  const ward=bite(hero,10);
+  ward.b.frame.conditions.push({id:"death_ward",name:"Death Ward",source:"pc",duration:5,spellLevel:4});
+  ward.hit();
+  assert.equal(ward.b.frame.hp,1);
+  assert.equal(ward.b.deathSaves?.player,undefined);
+});
+test("a pending spider bite rolls venom once after pass or Dodge and never after Shield, including replay",()=>{
+  for(const choice of ["shield","pass","dodge"]){
+    const pc={...hero,class:"rogue",spells:{prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}}};
+    const {b,turn,run}=spinner(1,pc);
+    const first=turn(8);
+    assert.equal(b.pending.attack,"Bite");
+    assert.equal(first.some(e=>e.sides===8),false);
+    const copy=JSON.parse(JSON.stringify({b,pc}));
+    const cmd={kind:"react",choice};
+    const log=run(cmd,4);
+    assert.deepEqual(advanceBattle(copy.b,road,copy.pc,cmd,n=>Math.min(n,4)).events,log);
+    assert.equal(log.filter(e=>e.name==="Giant Spider venom").length,choice==="shield"?0:1);
+    assert.equal(b.frame.hp,choice==="shield"?150:choice==="dodge"?139:135);
+  }
+});
+test("dwarven recruit and summoned beast use their own venom defenses and casualty rules",()=>{
+  for(const spirit of [false,true]){
+    const {b,hit}=bite();
+    const id=spirit?"summon-1-0":"companion-thrain-ironforge";
+    const ally={id,position:{q:2,r:0},conditions:[],currentHp:10,temporaryHp:0};
+    b.frame.party.push(ally);
+    b.initiative.combatants.push({id,type:"companion",name:"Ally",initiative:1,isActive:true});
+    if(spirit)b.summons={ids:[id],beast:"dire_wolf",rounds:10};
+    const log=hit(1,19,ally);
+    assert.equal(ally.currentHp,0);
+    assert.equal(log.find(e=>e.name?.includes("venom save")).faces.length,spirit?1:2);
+    assert.equal(!!b.deathSaves?.[id]?.stable,!spirit);
+    assert.equal(ally.conditions.some(c=>c.id==="paralyzed"),!spirit);
+  }
+});
