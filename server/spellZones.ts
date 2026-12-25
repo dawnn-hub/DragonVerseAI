@@ -8,7 +8,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {key,type Battle,type ForceWall} from "@shared/rulesEngine/battle";
 import {innParty} from "@shared/innParty";
 import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions";
-import {active,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver,type Trace} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {getSpellEffect} from "@shared/spellcasting";
 import {friendlyArea} from "./areaDamage";
@@ -209,7 +209,9 @@ export function hiddenSpikes(b:Battle,r:Engine,z:Zone,heroId:string,witnesses?:s
     const bonus=monster?.skills?.perception??getAbilityMod(wis);
     const ids=active(a.conditions),label=def?.name??npc?.name??a.id;
     const fear=visibleFear(b,a,heroId),low=ids.has("poisoned")||fear;
-    const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":""),20,low?2:1,bonus,low?"low":"sum");
+    const penalty=b.rules.edition==="2014"?revivalPenalty(a.conditions):0;
+    const check=r.roll(label+" · spot Spike Growth DC "+z.dc+(fear?" · frightened":"")+
+      (penalty?" · Raise Dead −"+penalty:""),20,low?2:1,bonus-penalty,low?"low":"sum");
     if(check.total<z.dc)concealed.push(a.id);
     log(r,label+(check.total>=z.dc?" spotted the spikes":" did not recognize the hazard"));
   }

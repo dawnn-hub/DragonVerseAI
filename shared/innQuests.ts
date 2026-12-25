@@ -18,6 +18,7 @@ export interface ZoneTemplate {
   size: "small" | "medium" | "large";
   encounterDensity: "low" | "medium" | "high";
   portalGateItem?: string;
+  openSky?: boolean;
 }
 
 export interface QuestObjective {
@@ -43,7 +44,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     patronId: "eldric",
     difficulty: "starter",
     zones: [
-      { name: "Forest Path", theme: "forest", size: "small", encounterDensity: "low" },
+      { name: "Forest Path", theme: "forest", openSky: true, size: "small", encounterDensity: "low" },
       { name: "Mine Entrance", theme: "cave", size: "medium", encounterDensity: "medium", portalGateItem: "Spider Silk" },
       { name: "Spider Nest", theme: "cave", size: "medium", encounterDensity: "high" }
     ],
@@ -61,7 +62,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     patronId: "lirael",
     difficulty: "starter",
     zones: [
-      { name: "Overgrown Road", theme: "forest", size: "small", encounterDensity: "low" },
+      { name: "Overgrown Road", theme: "forest", openSky: true, size: "small", encounterDensity: "low" },
       { name: "Crumbling Library", theme: "ruins", size: "medium", encounterDensity: "medium" }
     ],
     objectives: [
@@ -77,7 +78,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     patronId: "pip",
     difficulty: "starter",
     zones: [
-      { name: "Rocky Hills", theme: "mountain", size: "small", encounterDensity: "low" },
+      { name: "Rocky Hills", theme: "mountain", openSky: true, size: "small", encounterDensity: "low" },
       { name: "Goblin Warren", theme: "cave", size: "medium", encounterDensity: "high" }
     ],
     objectives: [
@@ -93,7 +94,7 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     patronId: "thrain",
     difficulty: "starter",
     zones: [
-      { name: "Mountain Pass", theme: "mountain", size: "small", encounterDensity: "low" },
+      { name: "Mountain Pass", theme: "mountain", openSky: true, size: "small", encounterDensity: "low" },
       { name: "Dwarven Tunnels", theme: "cave", size: "large", encounterDensity: "medium" }
     ],
     objectives: [
@@ -130,8 +131,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     bossId: "ironclad-warlord",
     unlockRequirement: { bossesSlain: 1 },
     zones: [
-      { name: "Scorched Foothills", theme: "mountain", size: "medium", encounterDensity: "medium" },
-      { name: "War Camp", theme: "ruins", size: "large", encounterDensity: "high", portalGateItem: "Warlord's Banner" },
+      { name: "Scorched Foothills", theme: "mountain", openSky: true, size: "medium", encounterDensity: "medium" },
+      { name: "War Camp", theme: "ruins", openSky: true, size: "large", encounterDensity: "high", portalGateItem: "Warlord's Banner" },
       { name: "Iron Throne", theme: "ruins", size: "medium", encounterDensity: "low" }
     ],
     objectives: [
@@ -149,8 +150,8 @@ export const QUEST_TEMPLATES: QuestTemplate[] = [
     bossId: "vampire-spawn",
     unlockRequirement: { bossesSlain: 2 },
     zones: [
-      { name: "Haunted Road", theme: "swamp", size: "small", encounterDensity: "medium" },
-      { name: "Forgotten Cemetery", theme: "ruins", size: "medium", encounterDensity: "high", portalGateItem: "Crypt Key" },
+      { name: "Haunted Road", theme: "swamp", openSky: true, size: "small", encounterDensity: "medium" },
+      { name: "Forgotten Cemetery", theme: "ruins", openSky: true, size: "medium", encounterDensity: "high", portalGateItem: "Crypt Key" },
       { name: "Vampire's Sanctum", theme: "crypt", size: "medium", encounterDensity: "low" }
     ],
     objectives: [

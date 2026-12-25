@@ -19,32 +19,34 @@ const ancestryKey = (name?: string | null) => name?.trim().toLowerCase().replace
 
 // The 2014 Inn uses separate 5-foot hexes. A walker may cross its
 // allies' spaces, but it cannot choose one as the destination.
-function friendlySpaces(battle: Battle): Set<string> {
+function friendlySpaces(battle: Battle, ignoreMount = false): Set<string> {
   const squares = battle.frame.party.filter(ally => !dead(battle, ally.id) &&
     (ally.currentHp > 0 || !battle.summons?.ids.includes(ally.id))).map(ally => key(ally.position));
   const mount = battle.mount;
-  if (mount && (mount.hp > 0 || mount.stable)) squares.push(key(mount.position));
+  if (!ignoreMount && mount && !mount.riding && (mount.hp > 0 || mount.stable)) squares.push(key(mount.position));
   return new Set(squares);
 }
 
 export function movementOccupancy(battle: Battle, hero: Walker) {
-  const onFoot = battle.rules.edition === "2014" && !battle.mount?.riding && !battle.grip;
-  const transit = onFoot ? friendlySpaces(battle) : new Set<string>();
+  const mount = battle.mount?.riding ? battle.mount : undefined;
+  const canCross = battle.rules.edition === "2014" && !battle.grip;
+  const transit = canCross ? friendlySpaces(battle) : new Set<string>();
   const foes = battle.frame.enemies.filter(enemy => stillFighting(battle, enemy));
   const race = ancestryKey(hero.race);
   const halfling = halflings.has(race);
   const wild = battle.wild?.form && MONSTER_REGISTRY[battle.wild.form];
-  const size = wild ? sizeRank[wild.size] : halfling || smallAncestries.has(race)
+  const riderSize = wild ? sizeRank[wild.size] : halfling || smallAncestries.has(race)
     ? sizeRank.Small : sizeRank.Medium;
+  const size = mount ? (mount.large ? sizeRank.Large : sizeRank.Medium) : riderSize;
   const blocked = new Set<string>();
   for (const enemy of foes) {
     const definition = battle.monsters.find(monster => monster.id === enemy.id);
     const form = definition && MONSTER_REGISTRY[definition.template];
     const difference = form ? sizeRank[form.size] - size : 0;
     const square = key(enemy.position);
-    // Use the actual size, including a Wild Shape form. The halfling
-    // exception applies to larger creatures while in the original form.
-    if (onFoot && (Math.abs(difference) >= 2 || (!battle.wild && halfling && difference > 0))) {
+    // The controlled mount moves under its own size and speed. It cannot
+    // borrow its rider's Nimbleness or Mobile.
+    if (canCross && (Math.abs(difference) >= 2 || (!mount && !wild && halfling && difference > 0))) {
       transit.add(square);
     } else blocked.add(square);
   }
@@ -54,15 +56,23 @@ export function movementOccupancy(battle: Battle, hero: Walker) {
 
 export function returnFromSharedHex(battle: Battle, terrain: Record<string,number>) {
   const entry = battle.walkEntry;
+  const mount = battle.mount?.id === battle.walkMountId ? battle.mount : undefined;
   delete battle.walkEntry;
+  delete battle.walkMountId;
   if (!entry) return;
-  const occupied = friendlySpaces(battle);
-  for (const enemy of battle.frame.enemies) if (stillFighting(battle, enemy)) occupied.add(key(enemy.position));
   const from = battle.position;
+  const paired = !!mount && key(mount.position) === key(from);
+  // A mount that fell mid-crossing used the same hex as its rider.
+  // Both return together when another creature occupies that hex.
+  const occupied = friendlySpaces(battle, paired);
+  for (const enemy of battle.frame.enemies) if (stillFighting(battle, enemy)) occupied.add(key(enemy.position));
   if (!occupied.has(key(from))) return;
   const landing = [entry, ...getHexNeighbors(from.q,from.r)].find(pos =>
     terrain[key(pos)] && !occupied.has(key(pos)) && !crossesForce(battle,from,pos));
-  if (landing) battle.position = landing;
+  if (landing) {
+    battle.position = landing;
+    if (paired) mount.position = {...landing};
+  }
   return landing;
 }
 
@@ -104,7 +114,7 @@ export function playerMoveOptions(battle: Battle, terrain: Record<string, number
   const ids = active(battle.frame.conditions);
   if (battle.phase !== "player" || !battle.frame.hp || battle.smite || cannotAct(ids) ||
       ["restrained", "grappled", "petrified", "surprised"].some(id => ids.has(id)) ||
-      battle.mount?.riding && (battle.mount.stable || currentSpeed(battle)<=0)) return {};
+      battle.mount?.riding && (battle.mount.stable || battle.mount.prone || currentSpeed(battle)<=0)) return {};
   const {cells, blockedByFear} = playerRoutes(battle, terrain, hero);
   const choices: Record<string, number> = {};
   for (const cell of cells) if (!blockedByFear(battle.position, cell.pos)) choices[key(cell.pos)] = cell.cost;

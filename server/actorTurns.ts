@@ -1,3 +1,5 @@
+import {endHeroismPools,startHeroism} from "./innHeroism";
+import {sunlightSensitivity} from "./innSunlight";
 import {movementOccupancy, occupiedMovementCost, returnFromSharedHex} from "./innMovement";
 import {protectAlly} from "./protection";
 import {goblinShot} from "./goblinHide";
@@ -7,7 +9,7 @@ import {lifeDrain} from "./lifeDrain";
 import {stampRevival} from "./revivalClock";
 import {escapeSpider} from "./webEscape";
 import {companionDouse} from "./douse";
-import {burnStart,fireFormContact,ignite,pruneBurning} from "./fireForm";
+import {burnStart,fireFormContact,fireFormEntry,hasFireForm,ignite,pruneBurning} from "./fireForm";
 import {wardLoss} from "./innDeathWardHit";
 import {dualDefense} from "./twoWeapon";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -47,7 +49,7 @@ import {getAttackCount,getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared
 import {getRacialTraits,type Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {consumeBudget,spellBudget,nextCast} from "@shared/rulesEngine/casting";
-import {stillFighting,currentSpeed,dragCost,approach,reachable,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
+import {stillFighting,currentSpeed,dragCost,approach,reachable,route,key,type Battle,type Command,type Frame,type PendingHit} from "@shared/rulesEngine/battle";
 import {active,cannotAct,createResolver,damageType,defaults,poisonSaveAdvantage,tick,type Die,type Part} from "@shared/rulesEngine/resolution";
 
 type Actor=Frame["enemies"][number];
@@ -268,7 +270,8 @@ function walkEdge(b:Battle,map:Terrain,hero:Character,next:Actor["position"]){
   const surcharge=(active(b.frame.conditions).has("prone")?5:0)+dragCost(b);
   const price=(cost:number)=>mobile?5:occupiedMovementCost(cost,transiting);
   const step=price(spikeCost(b,next,ground));
-  if(b.rules.edition==="2014"&&!b.mount?.riding&&!landing){
+  if(b.rules.edition==="2014"&&!landing){
+    if(b.mount?.riding&&(!b.mount.hp||b.mount.stable||b.mount.prone||currentSpeed(b)<=0))return;
     // A saved reaction can change speed, size or occupancy. Check the
     // remaining distance without revealing undiscovered Spike Growth.
     const unnoticed=b.spellZone?.name==="spike growth"&&b.spellZone.unaware?.includes("player");
@@ -304,8 +307,13 @@ export function walkHero(b:Battle,map:Terrain,hero:Character,die:Die){
     }
     b.movement+=cost;
     const prior=b.position;
-    if(transiting)b.walkEntry??={...prior};
-    else delete b.walkEntry;
+    if(transiting){
+      b.walkEntry??={...prior};
+      if(b.mount?.riding)b.walkMountId=b.mount.id;
+    }else{
+      delete b.walkEntry;
+      delete b.walkMountId;
+    }
     b.position=next;
     mountedStep(b);
     zoneEnter(b,hero,r,"player",prior);
@@ -345,6 +353,19 @@ function enemyObstacles(b:Battle,a:Actor){
   return [...partyTargets(b),...b.frame.enemies].filter(x=>x.id!==a.id&&stillFighting(b,x)).map(x=>x.position);
 }
 
+function elementalObstacles(b:Battle,a:Actor){
+  return b.frame.enemies.filter(x=>x.id!==a.id&&stillFighting(b,x)).map(x=>x.position);
+}
+
+function fireFormPath(b:Battle,map:Terrain,a:Actor,t:Actor,speed:number,heroId:string){
+  const ids=active(a.conditions);
+  if(!hasFireForm(b,a.id)||!distance(a,t)||ids.has("grappled")||ids.has("restrained")||!sees(b,a,t))return;
+  const budget=ids.has("slow")?speed/2:speed;
+  const path=route(a.position,t.position,map,elementalObstacles(b,a),budget,
+    (from,to)=>crossesForce(b,from,to)||approachesFear(b,a,from,to,heroId));
+  if(path&&zonePath(b,a.id,path.path,map,budget).length===path.path.length)return path.path;
+}
+
 function enemyTerrain(b:Battle,map:Terrain,a:Actor){
   if(incorporeal(b,a)){
     map={...map};
@@ -362,6 +383,13 @@ function enemyTerrain(b:Battle,map:Terrain,a:Actor){
       if(map[id])map[id]=Math.max(10,map[id]);
     }
   }
+  if(hasFireForm(b,a.id)){
+    map={...map};
+    for(const target of partyTargets(b)){
+      const cell=key(target.position);
+      if(!dead(b,target.id)&&map[cell])map[cell]=occupiedMovementCost(map[cell],true);
+    }
+  }
   return spikeTerrain(b,map,a.id);
 }
 
@@ -377,6 +405,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
   const ids=active(a.conditions);
   const legacy=b.rules.edition==="2014";
   const phase=incorporeal(b,a);
+  const fireForm=hasFireForm(b,a.id);
   function finishTransit(){
     if(!phase||!transitEntry||!a.currentHp)return;
     const occupied=new Set(enemyObstacles(b,a).map(key));
@@ -437,6 +466,7 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
     if(legacy&&(!cost||!upright()||spent+cost>budget||ids.has("grappled")))break;
     if(active(a.conditions).has("restrained")||crossesForce(b,a.position,path[i])||
       b.rules.edition==="2014"&&!b.effects?.fleeing&&approachesFear(b,a,a.position,path[i],hero.id))break;
+    if(fireForm&&(hexDistance(a.position,path[i])!==1||elementalObstacles(b,a).some(p=>!hexDistance(p,path[i]))))break;
     if(b.effects?.fleeing&&!active(a.conditions).has("turned"))return finishTransit();
     if(aggressive&&spent+cost>speed&&(!sees(b,a,t)||
       hexDistance(path[i],t.position)>=hexDistance(a.position,t.position)))break;
@@ -463,6 +493,11 @@ function moveEnemy(b:Battle,hero:Character,a:Actor,t:Actor,path:Actor["position"
       effect(r,nameOf(b,a)+" spotted you from a new angle");
     }
     effect(r,nameOf(b,a)+" moves to "+key(a.position));
+    if(fireForm){
+      fireFormEntry(b,hero,a,prior,r);
+      cleanupSummons(b,r.events,false,true);
+      if(defeated(b))return;
+    }
     if(onEntry(b,hero,heroActor(b),a,prior,path.slice(i+1),t.id,r)){
       saveProgress();
       return;
@@ -587,6 +622,7 @@ export function hurtHero(b:Battle,hero:Character,p:PendingHit,dodge:boolean,r:En
     b.rules.edition==="2014"&&traits.feats.has("war caster")?"War Caster":undefined))){
     const key=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
     effect(r,"Concentration broken · "+f.focus.spellName);
+    if(key==="heroism")endHeroismPools(b,hero.id);
     f.conditions=f.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     for(const enemy of [...f.enemies,...f.party,...b.mountWards??[]]) enemy.conditions=enemy.conditions.filter(s=>s.source!==hero.id||s.id!==key);
     delete f.focus;
@@ -733,8 +769,8 @@ function enemyTurn(b:Battle,map:Terrain,hero:Character,a:Actor,r:Engine){
   }
   const closeIn=threatened&&distance(a,target)>5&&m.attacks.some(w=>w.range.type==="melee");
   const range=Math.max(5,...m.attacks.filter(w=>w.damage!=="0").map(w=>w.range.normal));
-  const steps=closeIn?pursuit(b,map,a,target,speed,hero.id):inRange&&!blocked(b,a,target)?[]:
-    firingPath(b,map,a,target,speed,range,hero.id);
+  const steps=fireFormPath(b,map,a,target,speed,hero.id)??(closeIn?pursuit(b,map,a,target,speed,hero.id):
+    inRange&&!blocked(b,a,target)?[]:firingPath(b,map,a,target,speed,range,hero.id));
   moveEnemy(b,hero,a,target,zonePath(b,a.id,steps,map,active(a.conditions).has("slow")?speed/2:speed),r,map,spent);
 }
 
@@ -863,6 +899,7 @@ function resolveMonsterAttack(b:Battle,hero:Character,a:Actor,target:Actor,weapo
   const ghoulClaws=m.id==="ghoul"&&weapon.name==="Claws";
   const proneDC=weapon.name==="Bite"?(m.id==="wolf"?11:m.id==="dire_wolf"?13:undefined):undefined;
   const disadvantages:string[]=[];
+  if(sunlightSensitivity(b,m,a.position))disadvantages.push("Sunlight Sensitivity");
   if(b.rules.edition==="2024"&&b.grip?.target===a.id&&!player)disadvantages.push("grappled");
   if(player&&!image&&b.rules.edition==="2014"&&a.conditions.some(s=>
     s.id==="chill_undead"&&s.duration!==0&&s.source===hero.id))disadvantages.push("Chill Touch");
@@ -1389,7 +1426,10 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       a.conditions=[...a.conditions.filter(c=>!selfSpell(c)),...tick(a.conditions.filter(selfSpell))];
       regenerate(b,a,r);
     }
-    if(a&&actor.type==="companion")burnStart(b,hero,actor.id,r);
+    if(a&&actor.type==="companion"){
+      startHeroism(b,actor.id,r.events);
+      burnStart(b,hero,actor.id,r);
+    }
     if(a)zoneStart(b,hero,r,actor.id);
     if(a&&!a.currentHp&&actor.type==="companion"&&!b.summons?.ids.includes(a.id)&&deathSave(b,a.id,r,hero)) a.currentHp=1;
     if(a){
@@ -1516,12 +1556,14 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     const ward=agathys(b,hero)??(b.rules.edition==="2014"&&f.temp>0?
       f.conditions.find(c=>c.id==="false_life"&&c.source===hero.id&&c.duration>0):undefined);
     if(b.rules.edition==="2014")f.conditions=f.conditions.filter(c=>!shockStatus(c));
+    endHeroismPools(b,hero.id,true);
     f.conditions=tickRound(b,f.conditions);
     for(const a of b.mountWards??[])a.conditions=tickRound(b,a.conditions);
     if(ward?.duration===1){
       f.temp=0;
       effect(r,(ward.id==="false_life"?"False Life":"Armor of Agathys")+" expires · remaining temporary HP lost");
     }
+    startHeroism(b,"player",r.events);
     mountedStart(b,hero,r);
     burnStart(b,hero,mountId,r);
     burnStart(b,hero,"player",r);

@@ -1,3 +1,4 @@
+import {startHeroism} from "./innHeroism";
 import {playerMoveOptions, playerRoutes, returnFromSharedHex} from "./innMovement";
 import {pruneProtection} from "./protectionChoices";
 import {pruneWebbing} from "./spiderWeb";
@@ -54,7 +55,7 @@ import {getAbilityMod,calculateMaxHP,walkingSpeed,initiativeRules} from "@shared
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
-import {active,cannotAct,createResolver,defaults,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,createResolver,defaults,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {resolveStrike,type StrikeResult} from "@shared/rulesEngine/strike";
 import {playerSlowed,slowLimit,stillFighting,currentSpeed,charmedBy,key,type Battle,type Setup,type Command,type Receipt} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -140,9 +141,11 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   const maxHp=maximum("player",hero.name,calculateMaxHP(hero));
   const hp=Math.min(input.hp,maxHp);
   requireRule(hp>0,"Get help at the inn before starting a battle");
+  const raised=(id:string)=>input.rules.edition==="2014"?
+    validRevivalPenalty(travel?.allies?.[id]?.revivalPenalty):0;
   let ambushStealth:readonly number[]|undefined;
   const surprised=encounter.socket.spawnPattern==="ambush"?
-    determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks}):new Set<string>();
+    determineSurprise(hero,input,encounter.enemies,roller,checks=>{ambushStealth=checks},raised):new Set<string>();
   const combatants:Battle["initiative"]["combatants"]=[];
   function add(id:string,name:string,type:"player"|"enemy"|"companion",dex:number,position:Hex,currentHp:number,maxHp:number){
     requireRule(!combatants.some(c=>c.id===id),"Duplicate actor");
@@ -155,10 +158,15 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
       activeVenom(travel.venom?.[id],travel.now)&&(type!=="player"||venomPoisons(hero));
     const mode=poisoned?(type==="player"&&sheet.initiativeAdvantage?"sum":"low"):baseMode;
     const label=mode==="high"?" · advantage":mode==="low"?" · disadvantage":"";
-    const initiative=roller.roll(name+" · Initiative"+label,20,mode==="sum"?1:2,dexMod+bonus,mode).total;
+    const penalty=type==="companion"?raised(id):0;
+    const initiative=roller.roll(name+" · Initiative"+label+(penalty?" · Raise Dead −"+penalty:""),20,mode==="sum"?1:2,dexMod+bonus-penalty,mode).total;
     combatants.push({id,name,type,dexMod,initiative,position,currentHp,maxHp,isActive:currentHp>0,hasActed:false,hasMoved:false});
-    return {id,position,currentHp,temporaryHp:0,conditions:input.rules.edition==="2014"&&surprised.has(id)?
-      [{id:"surprised",name:"Surprised",duration:1,source:"Ambush"}]:[]};
+    const conditions:Battle["frame"]["conditions"]=[];
+    if(input.rules.edition==="2014"&&surprised.has(id))
+      conditions.push({id:"surprised",name:"Surprised",duration:1,source:"Ambush"});
+    if(penalty)conditions.push({id:"raise_dead",name:"Raise Dead · −"+penalty,duration:-1,
+      source:"inn-revival",revivalPenalty:penalty});
+    return {id,position,currentHp,temporaryHp:0,conditions};
   }
   const position={q:0,r:0};
   const pc=add("player",hero.name,"player",hero.dex,position,hp,maxHp);
@@ -212,6 +220,11 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
     phase:player?"player":"opening",round:1,position,movement:0,maxHp,slots:0,sneak:false,monsters,
     initiative:{combatants,currentIndex:0,roundNumber:1,isPlayerTurn:player,turnPhase:"movement"},
     frame:{hp,temp:0,raging:false,conditions:pc.conditions,action:false,bonus:false,enemies,party}};
+  // The surrounding expedition runs in accelerated time. Once initiative
+  // starts, pause that snapshot and add only six seconds per combat round.
+  if(input.rules.edition==="2014"&&travel&&Number.isSafeInteger(travel.now)&&
+    plan.quest.zones.find(def=>def.id===input.zone)?.openSky)
+    battle.dayClockAtStart=travel.now;
   if(Object.keys(drain).length)battle.drain=drain;
   // New Inn Mages trade Fly for Slow and Prestidigitation for
   // Shocking Grasp. Existing encounters retain the original loadout.
@@ -255,6 +268,7 @@ export function createBattle(hero:Character,input:Setup,die:Die,ongoing:Battle["
   controller?.beforeTurn();
   // Automatic actors run zoneStart in runActor. When the hero wins
   // initiative, the first client command otherwise skips this boundary.
+  if(battle.phase==="player")startHeroism(battle,"player",roller.events);
   if(battle.phase==="player"&&battle.spellZone){
     zoneStart(battle,hero,roller,"player",true);
     const turn=combatants.find(t=>t.type==="player")!;
@@ -317,6 +331,8 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
   // checks. A browser cannot submit a new spell, tier, target or price.
   if(c.kind==="feature"&&c.allocation&&c.id!=="divine:preserveLife")throw new RangeError("Unexpected healing allocation");
   if(c.kind==="feature"&&c.id==="finish-cast")c={kind:"completeCast"};
+  if(c.kind==="feature"&&(c.id==="drink-antitoxin"||c.id==="drink-antitoxin:fast"))
+    c={kind:"drink",name:"Antitoxin",...(c.id.endsWith(":fast")?{fast:true}:{})};
   if(b.rules.edition==="2014"&&c.kind==="feature"&&c.id.startsWith("divine:spare:"))
     c={kind:"cast",spell:"Spare the Dying",tier:0,target:c.id.slice("divine:spare:".length)};
   if(c.kind==="feature"&&c.id.startsWith("restore:"))c=restorationCast(c.id,b);
@@ -402,8 +418,9 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
           case "step":blocked=slowLimit(b,"Bonus");break;
           case "disengage":case "dash":blocked=slowLimit(b,c.bonus?"Bonus":"Action");break;
           case "moveZone":blocked=slowLimit(b,b.spellZone?.name==="flaming sphere"?"Bonus":"Action");break;
+          case "drink":blocked=slowLimit(b,c.fast?"Bonus":"Action");break;
           case "completeCast":case "strike":case "shove":case "grapple":case "escape":case "escapeZone":
-          case "ready":case "readySpell":case "help":case "drink":case "stabilize":case "lay":
+          case "ready":case "readySpell":case "help":case "stabilize":case "lay":
             blocked=slowLimit(b,"Action");break;
         }
         if(blocked)throw new RangeError(blocked);
@@ -567,7 +584,7 @@ function applyCommand(b:Battle,terrain:Record<string,number>,hero:Character,c:Co
     if(c.kind==="opportunity"&&c.choice==="cast"||["cast","completeCast","readySpell","strike","step","grapple","shove"].includes(c.kind)||
       c.kind==="feature"&&/^(cut-web:|primal:(bite|flurry)|arcane:(tome|arcanum|armor|vigor))/.test(c.id))breakHiding(b);
     else if(b.effects.camouflage&&c.kind!=="end"&&c.kind!=="advance"&&
-      !(c.kind==="feature"&&(c.id.startsWith("protect:")||["scout:hide","scout:quick","scout:camouflage","drop-prone"].includes(c.id))))delete b.effects.camouflage;
+      !(c.kind==="feature"&&(c.id.startsWith("protect:")||c.id.startsWith("heroism:")||["scout:hide","scout:quick","scout:camouflage","drop-prone"].includes(c.id))))delete b.effects.camouflage;
   }
   if(b.mount&&!b.walk){
     const r=createResolver(die,{...defaults,...b.rules});

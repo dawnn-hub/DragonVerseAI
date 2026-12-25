@@ -1,3 +1,4 @@
+import {loseHeroismPool} from "./innHeroism";
 import {wardDeath} from "./innDeathWardHit";
 import {lifeLevel,preserveOption,restoreLife} from "./lifeDomain";
 import {dying} from "./firstAid";
@@ -6,7 +7,7 @@ import {componentFailure} from "@shared/rulesEngine/components";
 import {getRacialTraits,type Character,type CharacterProficiencies} from "@shared/schema";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import type {Battle,FeatureOption,Frame,Command} from "@shared/rulesEngine/battle";
-import {active,cannotAct,type createResolver,type Status} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,heroismProtected,type createResolver,type Status} from "@shared/rulesEngine/resolution";
 import {coverBetween} from "@shared/rulesEngine/cover";
 import {hexDistance} from "@shared/combatAI";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -144,6 +145,7 @@ export function divineFeature(hero:Character,b:Battle,id:string,r:Engine,
   }else if(key==="cleansingTouch"){
     const a=allies(b).find(x=>x.id===target)!;
     const [spell]=a.conditions.splice(Number(index),1);
+    loseHeroismPool(b,a.id,spell);
     if(f.focus&&SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()]===spell.id&&
        ![...allies(b),...f.enemies,...b.mountWards??[]].some(x=>x.conditions.some(c=>c.id===spell.id&&c.source===hero.id)))delete f.focus;
     log(r,"Cleansing Touch · ended "+spell.name+" on "+name(b,a.id));
@@ -196,6 +198,10 @@ export function partySave(b:Battle,hero:Character,r:Engine,id:string,label:strin
   list:Status[],cover=0,advantage?:string,condition?:string){
   const ally=b.frame.party.find(x=>x.id===id);
   if(condition==="frightened"&&(ally||id==="player")){
+    if(b.rules.edition==="2014"&&heroismProtected(list)){
+      log(r,"Heroism · "+label+" immune to frightened");
+      return true;
+    }
     syncCourage(b,hero);
     if(courage(b,ally??observer(b))){
       log(r,"Aura of Courage · "+label+" immune to frightened");

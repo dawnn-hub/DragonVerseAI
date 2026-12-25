@@ -528,3 +528,116 @@ test("only a living mount loses its 2014 Life Drain after a long rest",()=>{
   assert.deepEqual(recoverAbilities(states,true,"2024").features,states.features);
   assert.deepEqual(recoverAbilities(states,true,"2014").features,{"mount:drain:horse":8,"mount:fallen:horse":1});
 });
+
+import {corpseLifetimeMs,hourMs} from "../shared/expedition.ts";
+import {remainingCorpseMs} from "../server/revivalClock.ts";
+import {stabilize} from "../server/firstAid.ts";
+
+test("a corpse stays eligible after the Revivify minute and carries its ten-day deadline across encounters",()=>{
+  const target=id(fighter),now=6_000_000;
+  const b=setup(fighter);
+  fall(b,target,100,fighter.maxHp,createResolver(noDie));
+  b.phase="left";
+  const saved=recordParty(b,null,noDie,[],undefined,undefined,now);
+  assert.deepEqual(saved.allies[target].corpse,{savedAt:now,until:now+corpseLifetimeMs});
+  const legacy=structuredClone(saved);
+  delete legacy.allies[target].corpse;
+  restAllies(hero,legacy,false,"2014",noDie);
+  assert.deepEqual(legacy.allies[target].corpse,saved.allies[target].corpse);
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.equal(saved.allies[target].revival,undefined);
+  const resumed=setup(fighter);
+  resumed.deathSaves[target]={...dead};
+  enterRevivals(resumed,saved.allies,now+hourMs+23);
+  assert.equal(remainingRevivalMs(resumed,target),0);
+  assert.equal(remainingCorpseMs(resumed,target),corpseLifetimeMs-hourMs-23);
+  resumed.round+=3;
+  resumed.phase="won";
+  const second=recordParty(resumed,saved,noDie,[],undefined,undefined,now+hourMs+23);
+  assert.equal(second.allies[target].corpse.until,now+corpseLifetimeMs-18000);
+  const expired=setup(fighter);
+  expired.deathSaves[target]={...dead};
+  enterRevivals(expired,second.allies,now+corpseLifetimeMs);
+  assert.equal(remainingCorpseMs(expired,target),0);
+});
+
+test("Raise Dead at touch consumes one diamond and a valid slot at the ten-day boundary",()=>{
+  const target=id(fighter),now=2*corpseLifetimeMs;
+  const fallen={hp:0,spent:2,used:{1:1},wind:true,fallen:{...dead},
+    corpse:{savedAt:now-30,until:now+hourMs}};
+  const vitals={hp:35,spent:1,rest:"camp",song:6,allies:{[target]:fallen},
+    venom:{[target]:now+60_000,[id(wizard)]:now+1},ongoing:[
+      {id:"bless",focus:true,spellLevel:1,until:now+50_000},
+      {id:"death_ward",spellLevel:4,until:now+2*hourMs}
+    ]};
+  const cleric={...hero,class:"cleric",subclass:"Life Domain",level:9,spells:{prepared:["Cure Wounds"],slotsUsed:{}},
+    inventory:[{name:"Diamond",value:"300 gp",quantity:2},{name:"Diamond",value:"800 gp"},{name:"Diamond",value:"500 gp",quantity:2}]};
+  const request={edition:"2014",action:{kind:"cast",spell:"Raise Dead",tier:5,target}};
+  const input=structuredClone(vitals);
+  const result=care(cleric,vitals,request,noDie,now);
+  assert.equal(result.elapsedHours,1);
+  assert.deepEqual(cleric.spells.slotsUsed,{5:1});
+  assert.deepEqual(cleric.inventory.map(item=>item.quantity),[2,undefined,1]);
+  assert.deepEqual(result.vitals.allies[target],{hp:1,spent:2,used:{1:1},wind:true,revivalPenalty:4});
+  assert.deepEqual(result.vitals.venom,{[id(wizard)]:now+1});
+  assert.deepEqual(result.vitals.ongoing,[vitals.ongoing[1]]);
+  assert.equal(result.vitals.rest,undefined);
+  assert.equal(result.vitals.song,undefined);
+  assert.deepEqual(vitals,input);
+  assert.equal(result.events.filter(event=>event.kind==="roll").length,0);
+});
+
+test("Raise Dead rejects expired or unverifiable bodies, preview, missing stone, unauthorized source and exhausted slots",()=>{
+  const target=id(fighter),now=2*corpseLifetimeMs;
+  const fallen={hp:0,spent:2,used:{},wind:true,fallen:{...dead},
+    corpse:{savedAt:now-30,until:now+hourMs}};
+  const vitals={hp:30,spent:1,allies:{[target]:fallen}};
+  const fresh=()=>({...hero,class:"cleric",level:9,spells:{prepared:["Raise Dead"],slotsUsed:{}},
+    inventory:[{name:"Diamond",value:"500 gp",quantity:1}]});
+  const request={edition:"2014",action:{kind:"cast",spell:"Raise Dead",tier:5,target}};
+  for(const [configure,error] of [
+    [({v})=>{v.allies[target].corpse.until--},/within 10 days/],
+    [({v})=>{delete v.allies[target].corpse},/recorded death/],
+    [({v})=>{v.allies[target].corpse.savedAt=now+1},/recorded death/],
+    [({v})=>{v.drain={[target]:100000}},/Life Drain/],
+    [({q})=>{q.edition="2024"},/2014 Raise Dead/],
+    [({q})=>{q.action.tier=4},/level 5/],
+    [({h})=>{h.inventory=[{name:"Diamond",value:"300 gp",quantity:2}]},/diamond.*500 gp/],
+    [({h})=>{h.class="wizard"},/class levels/],
+    [({h})=>{h.classFeatures={classLevels:{cleric:3,wizard:6}}},/class levels/],
+    [({h})=>{h.spells.prepared=["Bless"]},/not known or prepared/],
+    [({h})=>{h.spells.slotsUsed={5:1}},/exhausted/],
+  ]){
+    const h=fresh(),v=structuredClone(vitals),q=structuredClone(request);
+    configure({h,v,q});
+    const before=structuredClone({h,v});
+    assert.throws(()=>care(h,v,q,noDie,now),error);
+    assert.deepEqual({h,v},before);
+  }
+});
+
+test("Raise Dead penalizes attack, saving throw, death save and Medicine, then reduces only on qualified long rests",()=>{
+  const penalty={id:"raise_dead",name:"Raise Dead · −4",source:"inn-revival",duration:-1,revivalPenalty:4};
+  const r=createResolver(()=>16);
+  const check={actor:fighter.name,target:"Goblin",weapon:"Sword",ac:15,mods:[],attacker:[penalty],close:true};
+  assert.equal(r.attack(check).hit,false);
+  assert.equal(r.save(fighter.name,"con",0,15,[penalty]),false);
+  assert.equal(r.deathRoll(fighter.name,[penalty]).bonus,-4);
+  const preview=createResolver(()=>16,{edition:"2024",flanking:false,autoDodge:false,showDice:true});
+  assert.equal(preview.attack(check).hit,true);
+  assert.equal(preview.save(fighter.name,"con",0,15,[penalty]),true);
+  const b=setup(fighter,wizard),ally=b.frame.party[0],target=b.frame.party[1];
+  ally.currentHp=1;
+  ally.conditions.push(penalty);
+  stabilize(b,createResolver(()=>12),fighter.name,target,0,ally,hero.id);
+  assert.equal(b.deathSaves[target.id].stable,false);
+  const ledger=recordParty(b,null,noDie,[]);
+  assert.equal(ledger.allies[ally.id].revivalPenalty,4);
+  restAllies(hero,ledger,false,"2014",()=>1);
+  restAllies(hero,ledger,true,"2024",noDie);
+  assert.equal(ledger.allies[ally.id].revivalPenalty,4);
+  for(const value of [3,2,1,undefined]){
+    restAllies(hero,ledger,true,"2014",noDie);
+    assert.equal(ledger.allies[ally.id].revivalPenalty,value);
+  }
+});

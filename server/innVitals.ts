@@ -1,3 +1,4 @@
+import {isAntitoxin} from "./innAntitoxin";
 import {venomParalyzes,activeVenom} from "./venomLedger";
 import {enterEffects,revealInField} from "./innOngoing";
 import {wearsPeriapt} from "./innWoundClosure";
@@ -5,10 +6,13 @@ import {clearDrain,drainedMaximum,waitForRecovery} from "./partyRecovery";
 import {innParty} from "@shared/innParty";
 import {z} from "zod";
 import type {Character} from "@shared/schema";
-import type {InnVitals} from "@shared/expedition";
+import {corpseDeadline,hourMs,type InnVitals} from "@shared/expedition";
+import {consumeBudget} from "@shared/rulesEngine/casting";
+import {checkComponents} from "@shared/rulesEngine/components";
+import {raiseDeadSource} from "@shared/rulesEngine/lifeSpells";
 import {hitDice,dieLedger} from "@shared/rulesEngine/hitDice";
 import {restMember} from "@shared/expedition";
-import {calculateMaxHP,getAbilityMod} from "@shared/combatStats";
+import {calculateMaxHP,getAbilityMod,untrainedArmor} from "@shared/combatStats";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
 import {createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
@@ -56,8 +60,64 @@ export function restVitals(hero:Character,prior:InnVitals,long:boolean,edition:"
   return result;
 }
 
-export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):{vitals:InnVitals;events:Trace}{
+type CareReceipt={vitals:InnVitals;events:Trace;elapsedHours?:number;updatedTravel?:true};
+type CareCast=Extract<z.infer<typeof careRequest>["action"],{kind:"cast"}>;
+
+function raiseDead(hero:Character,v:InnVitals,action:CareCast,edition:"2014"|"2024",now?:number):CareReceipt{
+  const target=action.target,member=target?v.allies?.[target]:undefined;
+  const npc=innParty(hero.level).find(n=>"companion-"+n.id===target);
+  if(edition!=="2014"||!target||!npc||!member?.fallen?.dead||member.hp!==0)
+    throw new RangeError("Choose one deceased recruit for 2014 Raise Dead");
+  const ends=(now??NaN)+hourMs,deadline=now!==undefined?corpseDeadline(member,now):undefined;
+  if(!Number.isSafeInteger(ends)||deadline===undefined||deadline<ends)
+    throw new RangeError("Raise Dead must finish within 10 days of a recorded death");
+  if(!drainedMaximum(npc.maxHp,target,v.drain))
+    throw new RangeError("Life Drain reduced maximum HP to zero · seek Inn rescue");
+  const source=raiseDeadSource(hero,edition);
+  if(!source)throw new RangeError("Raise Dead is not known or prepared at these class levels");
+  const armor=untrainedArmor(hero,edition);
+  if(armor)throw new RangeError("Cannot cast without training in "+armor);
+  if(action.tier<5)throw new RangeError("Raise Dead needs a level 5 or higher slot");
+  const supplies=checkComponents(hero,{rules:{edition},frame:{conditions:[]}},"Raise Dead",{source});
+  if(supplies.reason||!supplies.consume)throw new RangeError(supplies.reason??"Requires one diamond worth at least 500 gp");
+  const spells=consumeBudget(hero,action.tier,edition);
+
+  // An hour of uninterrupted casting uses concentration, ends any
+  // previous focus and advances expedition time without a rest.
+  const raised={...member,hp:1,revivalPenalty:4};
+  delete raised.fallen;
+  delete raised.wakeHours;
+  delete raised.revival;
+  delete raised.corpse;
+  const vitals:InnVitals={...v,allies:{...v.allies,[target]:raised}};
+  if(vitals.venom){
+    vitals.venom={...vitals.venom};
+    delete vitals.venom[target];
+    if(!Object.keys(vitals.venom).length)delete vitals.venom;
+  }
+  const endedFocus=!!(v.pack||v.zoneEffect||v.ongoing?.some(effect=>effect.focus));
+  if(v.ongoing)vitals.ongoing=v.ongoing.filter(effect=>!effect.focus);
+  delete vitals.pack;
+  delete vitals.zoneEffect;
+  delete vitals.rest;
+  delete vitals.song;
+  hero.spells=spells;
+  supplies.consume.quantity=(supplies.consume.quantity??1)-1;
+  const events:Trace=[
+    {kind:"effect",message:"Raise Dead · level "+action.tier+" slot · consumed one diamond worth at least 500 gp"},
+    {kind:"effect",message:"Raise Dead · "+npc.name+" returns to life at 1 HP · −4 to attacks, saves and ability checks"},
+    {kind:"effect",message:"Raise Dead · 1 hour of game time elapsed"}
+  ];
+  if(endedFocus)events.unshift({kind:"effect",message:"Previous concentration ended during Raise Dead"});
+  return {vitals,events,elapsedHours:1};
+}
+
+export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest>,die:Die,now?:number):CareReceipt{
   const {action,edition}=input;
+  const antitoxin=action.kind==="drink"&&isAntitoxin(action.name);
+  if(antitoxin&&(edition!=="2014"||now===undefined))
+    throw new RangeError("Antitoxin needs the 2014 expedition clock");
+  const raising=action.kind==="cast"&&/^raise[-_ ]+dead$/i.test(action.spell.trim());
   const reviving=action.kind==="cast"&&/^revivify$/i.test(action.spell.trim());
   const sheet=resolveCharacter(hero),base=calculateMaxHP(sheet.hero);
   const maxHp=drainedMaximum(base,"player",edition==="2014"?v.drain:undefined);
@@ -77,16 +137,20 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
       const npc=roster.find(n=>"companion-"+n.id===id);
       if(npc)rescue(id,npc.name,npc.maxHp);
       member.hp=1;delete member.fallen;delete member.wakeHours;
-      if(edition==="2014")delete member.revival;
+      if(edition==="2014"){
+        delete member.revival;
+        delete member.corpse;
+      }
     }
     return {vitals,events};
   }
   if(!maxHp)throw new RangeError("Seek aid at the Inn.");
   if(action.kind==="wait")return {vitals:waitForRecovery(v),events:[]};
-  if(!v.hp||!reviving&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
+  if(!v.hp||!reviving&&!raising&&!antitoxin&&v.hp>=maxHp)throw new RangeError(v.hp?"Already at full health":"Seek aid at the Inn.");
   if(edition==="2014"&&(action.kind==="cast"||action.kind==="drink")&&
      activeVenom(v.venom?.player,now??0)&&venomParalyzes(hero))
     throw new RangeError("Paralyzed by spider venom. Rest before taking an action.");
+  if(raising&&action.kind==="cast")return raiseDead(hero,v,action,edition,now);
   if(action.kind==="die"){
     if(v.rest!==action.rest||v.spent!==action.expected||v.spent>=hero.level)throw new RangeError("Hit Die unavailable for this rest");
     const pools=hitDice(hero,v);
@@ -144,6 +208,7 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
     const events=resolvePlayerAction(b,sheet.hero,{...action,target,spell:"Revivify"},die);
     const revived={...record,hp:b.frame.party[0].currentHp};
     delete revived.revival;
+    delete revived.corpse;
     delete revived.fallen;
     delete revived.wakeHours;
     hero.spells=sheet.hero.spells;
@@ -151,6 +216,12 @@ export function care(hero:Character,v:InnVitals,input:z.infer<typeof careRequest
   }
   const caster=action.kind==="drink"?hero:sheet.hero;
   const events=resolvePlayerAction(b,caster,action.kind==="drink"?action:{...action,target:"player"},die);
+  if(antitoxin){
+    const activeEffects=(v.ongoing??[]).filter(effect=>effect.id!=="antitoxin");
+    if(b.frame.conditions.some(status=>status.id==="antitoxin"))
+      activeEffects.push({id:"antitoxin",until:now!+hourMs});
+    return {vitals:{...v,ongoing:activeEffects},events,updatedTravel:true};
+  }
   if(action.kind==="cast")hero.spells=caster.spells;
   return {vitals:{...(v.allies?{allies:v.allies}:{}),...(v.drain?{drain:v.drain}:{}),hp:b.frame.hp,spent:v.spent,...dieLedger(hitDice(hero,v))},events};
 }

@@ -1876,3 +1876,53 @@ test("Protection does not affect saving throws and checks a parked mount's dista
   assert.equal(b.reacted,true);
   assert.deepEqual(r.events.filter(e=>e.sides===20).map(e=>e.faces.length),[1,1,2]);
 });
+
+test("controlled mounted transit uses the mount's size and charges its budget",()=>{
+  const {pc,b,run}=setup();
+  b.frame.enemies[0].position=at(1);
+  b.frame.enemies[0].conditions=[{id:"stunned",name:"Stunned",duration:-1,source:"test"}];
+  b.frame.party.push({id:"companion-thrain-ironforge",position:at(2),currentHp:20,conditions:[],temporaryHp:0});
+  run(mount);
+  assert.equal(b.moveOptions["1,0"],undefined);
+  assert.equal(b.moveOptions["2,0"],undefined);
+  assert.equal(b.moveOptions["3,0"],25);
+  assert.throws(()=>run({kind:"move",to:at(2)}),/Blocked route/);
+  run({kind:"move",to:at(3)});
+  assert.deepEqual(b.position,at(3));
+  assert.deepEqual(b.mount.position,at(3));
+  assert.equal(b.mount.movement,25);
+  assert.equal(b.mount.personal,15);
+  assert.ok(!b.frame.action&&!b.mount.action);
+
+  // A Medium pony cannot cross the similarly sized goblin even if the
+  // rider is a Halfling who would have a different rule on foot.
+  const pony=setup();
+  pony.pc.race="Halfling";
+  pony.b.frame.enemies[0].position=at(1);
+  pony.run({kind:"mount",id:"pony"});
+  assert.throws(()=>pony.run({kind:"move",to:at(2)}),/Blocked route/);
+});
+
+test("a falling controlled mount and rider leave an occupied transit hex without repeating damage or cost",()=>{
+  const {pc,b,run}=setup();
+  b.frame.party.push({id:"companion-thrain-ironforge",position:at(1),currentHp:20,conditions:[],temporaryHp:0});
+  b.frame.enemies[0].position={q:1,r:-1};
+  b.monsters[0].template="wolf";
+  run(mount);
+  const saved=JSON.parse(JSON.stringify(b));
+  const cross=state=>{
+    const faces=[12,1,1,1];
+    const result=advanceBattle(state,terrain,pc,{kind:"move",to:at(2)},()=>faces.shift()??1);
+    assert.ok(!state.mount.riding);
+    assert.deepEqual(state.position,at(0));
+    assert.deepEqual(state.mount.position,at(0));
+    assert.deepEqual(state.frame.party[0].position,at(1));
+    assert.equal(state.mount.movement,10);
+    assert.equal(state.movement,15);
+    assert.equal(state.walkMountId,undefined);
+    assert.equal(result.events.filter(e=>e.message?.includes("Opportunity attack")).length,1);
+    assert.equal(result.events.filter(e=>e.message?.includes("Movement stopped in an occupied space")).length,1);
+    return result;
+  };
+  assert.deepEqual(JSON.parse(JSON.stringify(cross(saved))),JSON.parse(JSON.stringify(cross(b))));
+});

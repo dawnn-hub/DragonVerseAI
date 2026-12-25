@@ -1,3 +1,4 @@
+import {innHeroism,isHeroism} from "@shared/rulesEngine/innHeroism";
 import {lifeSpellSource,withLifeSpells} from "@shared/rulesEngine/lifeSpells";
 import {innGroundAim} from "@shared/rulesEngine/casting";
 import { useState } from 'react';
@@ -117,14 +118,13 @@ function getSpellSchool(spellName: string): string {
   return effect?.school || 'evocation';
 }
 
-function getSpellDetails(spellName: string) {
-  const slug = spellName.toLowerCase().replace(/\s+/g, '-');
-  return getSpellEffect(spellName);
+function getSpellDetails(spellName: string,innAreas=false) {
+  return innAreas&&isHeroism(spellName)?innHeroism:getSpellEffect(spellName);
 }
 
 function requiresTarget(spellName: string,innAreas=false): boolean {
   if(innAreas&&innGroundAim(spellName))return false;
-  const details = getSpellDetails(spellName);
+  const details = getSpellDetails(spellName,innAreas);
   if (!details) return true;
   if (["disintegrate","wall of force","conjure animals","entangle","web","hunger of hadar","spike growth","call lightning","spirit guardians","dispel magic","moonbeam","cloud of daggers","create bonfire","flaming sphere"].includes(spellName.toLowerCase().replace(/[-_]/g," "))) return false;
   if (details.type === "healing" || details.type === "buff") return false;
@@ -183,7 +183,7 @@ export function SpellPanel({
   const spellsByLevel: Record<number, PreparedSpell[]> = { 0: [] };
   
   cantrips.forEach(name => {
-    const details = getSpellDetails(name);
+    const details = getSpellDetails(name,innAreas);
     spellsByLevel[0].push({
       name,
       level: 0,
@@ -193,7 +193,7 @@ export function SpellPanel({
   });
   
   preparedSpells.forEach(name => {
-    const details = getSpellDetails(name);
+    const details = getSpellDetails(name,innAreas);
     const level = details?.level ?? 1;
     if (!spellsByLevel[level]) spellsByLevel[level] = [];
     spellsByLevel[level].push({

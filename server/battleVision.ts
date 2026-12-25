@@ -2,7 +2,7 @@ import {hexDistance} from "@shared/combatAI";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {summonForm} from "@shared/rulesEngine/conjure";
 import {coverBetween,illumination,obscures,crossesVoid,terrainCover,crossesForce,visible,litOrInRange,spellLight} from "@shared/rulesEngine/cover";
-import {active,cannotAct} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,heroismProtected} from "@shared/rulesEngine/resolution";
 import {getRacialTraits,RACE_DARKVISION,type Character} from "@shared/schema";
 import {hasInvocation} from "./battleSpells";
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -168,6 +168,7 @@ export function visibleFear(b:Battle,from:Actor,heroId?:string){
   return from.conditions.some(c=>{
     if(c.id.toLowerCase()!=="frightened"||c.duration===0)return false;
     if(b.rules?.edition!=="2014")return true;
+    if(heroismProtected(from.conditions))return false;
     const source=fearSource(b,c.source,heroId);
     return !!source&&source.id!==from.id&&!courage(b,from)&&sees(b,from,source);
   });
@@ -177,6 +178,7 @@ export function approachesFear(b:Battle,actor:Actor,from:Actor["position"],to:Ac
   return actor.conditions.some(c=>{
     if(c.id.toLowerCase()!=="frightened"||c.duration===0)return false;
     if(b.rules?.edition!=="2014"&&c.source!=="inn-boss:War Drums")return false;
+    if(b.rules?.edition==="2014"&&heroismProtected(actor.conditions))return false;
     const source=fearSource(b,c.source,heroId);
     return !!source&&source.id!==actor.id&&!courage(b,{...actor,position:from})&&hexDistance(to,source.position)<hexDistance(from,source.position);
   });

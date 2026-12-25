@@ -4,7 +4,7 @@ import {NPC_CLASS_TEMPLATES,getScaledAbilityScores} from "@shared/npcCompanions"
 import {slowLimit,type Battle,type FeatureOption} from "@shared/rulesEngine/battle";
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {summonForm} from "@shared/rulesEngine/conjure";
-import {active,cannotAct,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,cannotAct,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 import {getRacialTraits,type Character,type ClassFeatures} from "@shared/schema";
 import {defenses,profile} from "./actorTurns";
 import {observer,visibleFear} from "./battleVision";
@@ -41,13 +41,14 @@ export function strengthEscape(b:Battle,hero:Character,r:Engine,id:string,cause:
   const fighter=legacy?(hero.classFeatures as ClassFeatures|null)?.subclasses?.fighter:undefined;
   const champion=levels&&levels.fighter>=7&&/champion/i.test(fighter??hero.subclass??"");
   const half=levels&&(levels.bard>=2||champion)?(champion?Math.ceil:Math.floor)(getProficiencyBonus(hero.level)/2):0;
-  const mod=getAbilityMod(scores.str??10)+half;
+  const penalty=legacy?revivalPenalty(a.conditions):0;
+  const mod=getAbilityMod(scores.str??10)+half-penalty;
   const from="currentHp" in a?a:observer(b);
   const high=ids.has("rage")||legacy&&ids.has("foresight");
   const low=ids.has("poisoned")||visibleFear(b,from,hero.id)||ids.has("armor_penalty");
   if(pc)b.frame.action=true;
   const check="Strength to escape "+cause;
-  const roll=r.roll(label+" · "+check+" DC "+dc,20,high===low?1:2,mod,high===low?"sum":high?"high":"low");
+  const roll=r.roll(label+" · "+check+" DC "+dc+(penalty?" · Raise Dead −"+penalty:""),20,high===low?1:2,mod,high===low?"sum":high?"high":"low");
   let total=roll.total;
   if(levels&&levels.barbarian>=18&&total<(scores.str??10)){
     total=scores.str??10;

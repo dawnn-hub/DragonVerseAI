@@ -1,3 +1,5 @@
+import {nearbySenses} from "./keenSenses";
+import {sunlightSensitivity} from "./innSunlight";
 import {guidedTotal} from "./guidance";
 import type {Character,ClassFeatures} from "@shared/schema";
 import {classLevels} from "@shared/rulesEngine/character";
@@ -64,9 +66,8 @@ export function breakHiding(b:Battle){
   b.frame.conditions=b.frame.conditions.filter(c=>c.id!=="hidden");
 }
 
-// The Inn searches visually when possible and listens when the target
-// cannot be seen. A creature with Keen Smell may still use scent. Locating
-// a concealed target never grants sight through walls or invisibility.
+// Use a nearby keen sense when it can perceive the target. It may beat
+// poor light or invisibility on a Perception check without granting sight.
 function search(b:Battle,a:Battle["frame"]["enemies"][number],heroId?:string){
   const z=b.spellZone,m=monster(b,a.id);
   const web=z?.name==="web"&&z.rounds>0&&b.frame.focus?.spellName===z.name&&
@@ -75,27 +76,28 @@ function search(b:Battle,a:Battle["frame"]["enemies"][number],heroId?:string){
   const sense=searchSense(b,a,target),ids=active(a.conditions);
   const visual=sense==="dim"||sense==="clear";
   const reasons:string[]=[];
-  if(visual&&web)reasons.push("Web");
-  let keen=false;
+  let keen:string|undefined;
   if(legacy(b)){
-    if(sense==="dim")reasons.push("dim light");
     const traits=m?.specialAbilities?.map(t=>t.name)??[];
-    if(visual)keen=traits.includes("Keen Sight and Smell");
-    if(sense==="unseen"){
-      const hearing=!ids.has("deafened")&&!ids.has("silenced")&&!active(target.conditions).has("silenced");
-      // Do not infer a scent trail through a solid barrier.
-      keen=traits.some(name=>name.startsWith("Keen ")&&name.includes("Smell"))&&
-        coverBetween(b,a.position,b.position)!=="total";
-      if(!hearing&&!keen)return;
-      if(hearing&&traits.includes("Keen Hearing and Smell"))keen=true;
+    const hearing=traits.includes("Keen Hearing and Smell");
+    const sight=traits.includes("Keen Sight and Smell");
+    const smell=hearing||sight||traits.includes("Keen Smell");
+    const nearby=nearbySenses(b,a,target,hearing);
+    const nonvisual=smell?nearby.keen:undefined;
+    if(sense==="unseen"&&!nearby.audible&&!nonvisual)return;
+    keen=nonvisual??(visual&&sight?"Keen Sight":undefined);
+    if(visual&&!nonvisual){
+      if(web)reasons.push("Web");
+      if(sense==="dim")reasons.push("dim light");
+      if(sunlightSensitivity(b,m,a.position))reasons.push("Sunlight Sensitivity");
     }
     if(ids.has("poisoned"))reasons.push("poisoned");
     if(visibleFear(b,a,heroId))reasons.push("frightened");
-  }
-  const disadvantage=reasons.length>0;
-  const mode=disadvantage===keen?"sum":keen?"high":"low";
+  }else if(visual&&web)reasons.push("Web");
+  const disadvantage=reasons.length>0,advantage=!!keen;
+  const mode=disadvantage===advantage?"sum":advantage?"high":"low";
   const passive=(m?.senses.passivePerception??10)+(mode==="high"?5:mode==="low"?-5:0);
-  if(keen)reasons.push("keen senses");
+  if(keen)reasons.push(keen);
   return {mode,passive,label:reasons.map(reason=>" · "+reason).join("")} as const;
 }
 

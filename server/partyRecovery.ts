@@ -1,11 +1,11 @@
 import {reducedMaximum} from "./drainLedger";
-import {finishRevivalClock,leaveRevival} from "./revivalClock";
+import {finishRevivalClock,leaveCorpse,leaveRevival} from "./revivalClock";
 import {getSpellSlots} from "@shared/spellcasting";
 import {innParty} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
-import {hitDie,restMember,type AllyVitals,type InnVitals} from "@shared/expedition";
-import {active,cannotAct,createResolver,type Die,type Trace} from "@shared/rulesEngine/resolution";
+import {corpseDeadline,hitDie,restMember,type AllyVitals,type InnVitals} from "@shared/expedition";
+import {active,cannotAct,createResolver,revivalPenalty,validRevivalPenalty,type Die,type Trace} from "@shared/rulesEngine/resolution";
 import {sing} from "@shared/rulesEngine/songOfRest";
 import type {Battle,Setup} from "@shared/rulesEngine/battle";
 import type {Character} from "@shared/schema";
@@ -155,8 +155,12 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const imported=npc&&!old?initialParty?.find(p=>p.id===a.id)?.spentDice:undefined;
     const spent=old?.spent??(npc&&imported!==undefined&&Number.isInteger(imported)&&imported>0?
       Math.min(npc.level,imported):0);
-    const revival=closed?leaveRevival(b,a.id,now):undefined;
-    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),
+    const classic=b.rules.edition==="2014";
+    const revival=closed&&classic?leaveRevival(b,a.id,now):!classic&&!hp?old?.revival:undefined;
+    const corpse=closed&&classic?leaveCorpse(b,a.id,now):!classic&&!hp?old?.corpse:undefined;
+    const penalty=classic?revivalPenalty(a.conditions):validRevivalPenalty(old?.revivalPenalty);
+    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),...(corpse?{corpse}:{}),
+      ...(penalty?{revivalPenalty:penalty}:{}),
       fallen:hp?undefined:b.deathSaves?.[a.id],wakeHours:timer(a.id,hp,old?.wakeHours)};
   }
   const wakeHours=timer("player",b.frame.hp);
@@ -165,7 +169,16 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
 }
 
 function wake(member:AllyVitals,hours:number){
-  if(hours>=1)delete member.revival;
+  if(hours>=1){
+    // Upgrade a trusted legacy minute before resting clears it. An old
+    // death without a clock never gets a fresh ten-day window.
+    if(!member.corpse&&member.revival){
+      const {savedAt}=member.revival;
+      const until=corpseDeadline(member,savedAt);
+      if(until!==undefined)member.corpse={savedAt,until};
+    }
+    delete member.revival;
+  }
   if(member.hp||member.fallen?.dead||!member.fallen?.stable||!member.wakeHours)return;
   member.wakeHours-=hours;
   if(member.wakeHours>0)return;
@@ -195,7 +208,14 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
     }
     const con=stats(npc.class,npc.level).con,sides=hitDie(npc.class);
     // Waking at 1 HP during the rest does not qualify for its benefits.
-    if(long&&edition==="2014")clearDrain(v,id);
+    if(long&&edition==="2014"){
+      clearDrain(v,id);
+      const penalty=validRevivalPenalty(member.revivalPenalty);
+      if(penalty>1)member.revivalPenalty=penalty-1;
+      else delete member.revivalPenalty;
+      if(penalty)r.events.push({kind:"effect",message:npc.name+" · Raise Dead · "+
+        (penalty>1?"penalty reduced to −"+(penalty-1):"penalty cleared")});
+    }
     const before=member.hp,spent=Math.min(member.spent,npc.level);
     const next=restMember({...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con},long,
       ()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides,edition);

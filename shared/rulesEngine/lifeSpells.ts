@@ -1,6 +1,7 @@
 import type {Character,ClassFeatures} from "../schema";
 import {getSubclassById} from "../leveling";
 import {classLevels} from "./classLevels";
+import {classSpellSlots,spellBudget,spellSource} from "./casting";
 import type {Rules} from "./resolution";
 
 type Edition=Rules["edition"];
@@ -17,7 +18,8 @@ const domain=[
   {name:"Revivify",at:5,picker:true},
   {name:"Death Ward",at:7,picker:true},
   {name:"Guardian of Faith",at:7,picker:true},
-  {name:"Mass Cure Wounds",at:9}
+  {name:"Mass Cure Wounds",at:9},
+  {name:"Raise Dead",at:9,picker:true}
 ];
 
 export function lifeClericLevel(hero:Character,edition:Edition){
@@ -31,6 +33,22 @@ export function lifeClericLevel(hero:Character,edition:Edition){
 export function lifeSpellSource(hero:Character,name:string,edition:Edition){
   const spell=domain.find(s=>key(s.name)===key(name));
   return spell&&lifeClericLevel(hero,edition)>=spell.at?"cleric":undefined;
+}
+
+export function raiseDeadSource(hero:Character,edition:Edition){
+  if(edition!=="2014")return;
+  const grant=lifeSpellSource(hero,"Raise Dead",edition);
+  if(grant)return grant;
+  const {book}=spellBudget(hero,edition);
+  const ready=book.prepared?.length?book.prepared:book.known;
+  const listed=ready?.some(entry=>{
+    const name=typeof entry==="string"?entry:(entry as {name?:string})?.name;
+    return typeof name==="string"&&key(name)==="raise dead";
+  });
+  if(!listed)return;
+  const source=spellSource(hero,"Raise Dead",5,edition);
+  if(source&&["bard","cleric","paladin"].includes(source)&&
+    (classSpellSlots(hero,edition).byClass[source]?.[5]??0)>0)return source;
 }
 
 // Return a new list for the Inn spell panel and Ready. Never insert the

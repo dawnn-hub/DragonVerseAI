@@ -1,3 +1,4 @@
+import {drinkAntitoxin,isAntitoxin} from "./innAntitoxin";
 import {mountedHeal,mountId} from "./mounted";
 import {abilityChoices} from "@shared/rulesEngine/abilities";
 import {resolveCharacter} from "@shared/rulesEngine/character";
@@ -17,6 +18,13 @@ const potions=new Map([
 export function resolvePlayerAction(b:Battle,hero:Character,c:Action,die:Die,terrain?:Record<string,number>){
   const r=createResolver(die,{...defaults,...b.rules}),f=b.frame;
   if(c.kind==="cast")return castSpell(b,hero,c,r,undefined,terrain);
+  if(c.kind==="drink"){
+    if(isAntitoxin(c.name)){
+      drinkAntitoxin(b,hero,!!c.fast,r.events);
+      return r.events;
+    }
+    if(c.fast)throw new RangeError("Fast Hands cannot drink a magic potion");
+  }
   const log=(message:string)=>r.events.push({kind:"effect",message});
   const name=c.kind==="lay"?"Lay on Hands":c.name;
   const choice=c.kind!=="drink"?abilityChoices(hero,b).find(a=>a.name===name):undefined;

@@ -6,7 +6,7 @@ import {getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
 import type {Character} from "@shared/schema";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
 import {crossesForce} from "@shared/rulesEngine/cover";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 
 type Engine=ReturnType<typeof createResolver>;
 type Actor=Frame["party"][number];
@@ -32,7 +32,9 @@ export function defeated(b:Battle){
 export function stabilize(b:Battle,r:Engine,actor:string,target:Actor,bonus:number,from:ReturnType<typeof observer>,heroId:string){
   const name=b.initiative.combatants.find(a=>a.id===target.id)!.name;
   const disadvantage=active(from.conditions).has("poisoned")||visibleFear(b,from,heroId);
-  const result=r.roll(actor+" · Medicine → "+name,20,disadvantage?2:1,bonus,disadvantage?"low":"sum");
+  const penalty=b.rules.edition==="2014"?revivalPenalty(from.conditions):0;
+  const result=r.roll(actor+" · Medicine → "+name+(penalty?" · Raise Dead −"+penalty:""),20,
+    disadvantage?2:1,bonus-penalty,disadvantage?"low":"sum");
   const total=guidedTotal(b,r,heroId,from.id,"Medicine",result.total,10);
   const success=total>=10;
   r.events.push({kind:"effect",message:total+" vs DC 10 · "+name+(success?" is stable at 0 HP":" is still dying")});

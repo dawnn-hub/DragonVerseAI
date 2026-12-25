@@ -1,14 +1,30 @@
 import type {Character, EquipmentItem} from "./schema";
 
 export const hourMs=3600000;
+export const corpseLifetimeMs=10*24*hourMs;
+type RevivalWindow={savedAt:number;until:number};
 export type AllyVitals={
-  revival?:{savedAt:number;until:number};
+  revival?:RevivalWindow;
+  corpse?:RevivalWindow;
+  revivalPenalty?:number;
   hp:number;spent:number;used:Record<string,number>;wind:boolean;
   fallen?:import("./combat").DeathSaveState;wakeHours?:number;
 };
+// Return the ten-day deadline from recorded game time. Older records
+// with a trusted one-minute clock still give an exact time of death.
+export function corpseDeadline(member:AllyVitals|undefined,now:number){
+  if(member?.hp!==0||!member.fallen?.dead||!Number.isSafeInteger(now))return;
+  const window=member.corpse??member.revival,limit=member.corpse?corpseLifetimeMs:60_000;
+  if(!window||!Number.isSafeInteger(window.savedAt)||!Number.isSafeInteger(window.until)||
+    window.savedAt>now||window.until<=window.savedAt||window.until-window.savedAt>limit)return;
+  const until=window.until+(corpseLifetimeMs-limit);
+  if(Number.isSafeInteger(until))return until;
+}
+
 export type OngoingSpell={
-  id:"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison";
+  id:"antitoxin"|"guidance"|"resistance_cantrip"|"armor_of_agathys"|"false_life"|"mage_armor"|"see_invisibility"|"mirror_image"|"blur"|"greater_invisibility"|"invisibility"|"stoneskin"|"shield_of_faith"|"bless"|"beacon_of_hope"|"death_ward"|"protection_from_poison"|"heroism";
   until:number;spellLevel?:number;images?:number;temp?:number;focus?:true;targets?:string[];
+  heroism?:{points:number;pools?:Record<string,number>;choice?:import("./rulesEngine/innHeroism").HeroismPoolChoice};
 };
 export type TravelPack={
   beast:string;mighty?:boolean;tier:number;until:number;savedAt:number;order:"auto"|"defend";

@@ -191,7 +191,7 @@ function primary(m:ReturnType<typeof summonForm>){
 export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=primary(form(b)),pouncing=false){
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
   const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
-    !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)===1);
+    !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)<=1);
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
     actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,
     mods:[{name:"Attack",value:weapon.toHit}],attacker:a.conditions,defender:t.conditions,
@@ -263,7 +263,7 @@ export function summonTurn(b:Battle,map:Record<string,number>,hero:Character,a:A
     log(r.events,summonName(b,a.id)+" · "+sense+" locates an unseen foe");
   }
   const inReach=(targets:Actor[])=>{
-    const adjacent=targets.filter(e=>hexDistance(e.position,a.position)===1&&
+    const adjacent=targets.filter(e=>hexDistance(e.position,a.position)<=1&&
       coverBetween(b,a.position,e.position)!=="total");
     const visible=adjacent.find(e=>sees(b,a,e));
     if(visible)return visible;

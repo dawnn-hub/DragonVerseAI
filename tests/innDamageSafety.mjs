@@ -183,7 +183,8 @@ import {innParty} from "../shared/innParty.ts";
 const touch=MONSTER_REGISTRY.fire_elemental.attacks[0];
 const burns=events=>events.filter(e=>e.kind==="roll"&&e.name==="Burning");
 for(const choice of ["shield","dodge","pass"]){
-  const scene=flameScene();
+  // The elemental is already sharing the hex, so this isolates Touch.
+  const scene=flameScene("Longsword",0);
   scene.pc.class="rogue";
   scene.pc.spells={prepared:["Shield"],slotsMax:{1:1},slotsUsed:{}};
   scene.actor.conditions=[{id:"slow",source:"ada",duration:3,name:"Slow"}];
@@ -202,13 +203,17 @@ for(const choice of ["shield","dodge","pass"]){
   const scene=flameScene();
   inFlames(scene,{kind:"end"});
   const events=inFlames(scene,{kind:"advance"});
-  assert.equal(scene.b.frame.hp,29);
+  assert.equal(scene.b.frame.hp,22);
+  assert.equal(events.filter(e=>e.name==="Fire Form · entry").length,1);
+  assert.deepEqual(scene.actor.position,scene.b.position);
   assert.equal(burns(events).length,1);
   assert.equal(events.filter(e=>e.message?.includes("ignites")).length,1);
   assert.deepEqual(scene.b.burning,["player"]);
   inFlames(scene,{kind:"end"});
-  assert.equal(burns(inFlames(scene,{kind:"advance"},1)).length,1);
-  assert.equal(scene.b.frame.hp,22);
+  const next=inFlames(scene,{kind:"advance"},1);
+  assert.equal(burns(next).length,1);
+  assert.ok(!next.some(e=>e.name==="Fire Form · entry"));
+  assert.equal(scene.b.frame.hp,15);
 }
 for(const edition of ["2014","2024"]){
   const {b,pc,actor}=flameScene("Longsword",1,edition);

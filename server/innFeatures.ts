@@ -1,3 +1,5 @@
+import {heroismChoice,heroismEffect} from "./innHeroism";
+import {antitoxinOptions} from "./innAntitoxin";
 import {protectionChoices} from "./protectionChoices";
 import {escapeSpider,webEscapeOption} from "./webEscape";
 import {douseAction,douseOptions} from "./douse";
@@ -28,6 +30,7 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.phase!=="player"||b.smite||!b.frame.hp)return [];
   const choices:FeatureOption[]=providers.flatMap(([,options])=>options(hero,b));
   choices.unshift(...douseOptions(b),...protectionChoices(hero,b));
+  choices.push(...antitoxinOptions(b,hero));
   const conditions=active(b.frame.conditions);
   if(b.rules.edition==="2014"&&!b.mount?.riding&&!cannotAct(conditions)&&!conditions.has("prone"))
     choices.push({id:"drop-prone",label:"Drop prone",cost:"Free"});
@@ -53,6 +56,16 @@ export function featureOptions(hero:Character,b:Battle,terrain?:Record<string,nu
   if(b.rules.edition==="2014"&&b.frame.temp&&b.frame.conditions.some(c=>
     c.id==="false_life"&&c.source===hero.id&&c.duration>0))
     choices.push({id:"false-life-info",label:"False Life",cost:"Free",reason:b.frame.temp+" temporary HP"});
+  const heroic=heroismEffect(b,"player");
+  if(heroic&&heroic.heroismPoints){
+    const poolChoice=heroic.heroismChoice??"auto";
+    for(const [choice,label] of [
+      ["auto","Keep the larger pool (preserve Armor of Agathys)"],
+      ["keep","Keep any pre-existing pool"],
+      ["replace","Take the Heroism pool"]
+    ] as const)choices.push({id:"heroism:"+choice,cost:"Free",label:"Heroism · "+label,
+      reason:choice===poolChoice?"Current preference":undefined});
+  }
   const images=b.frame.conditions.find(c=>c.id==="mirror_image"&&c.source===hero.id&&c.duration>0)?.images;
   if(b.rules.edition==="2014"&&images)
     choices.push({id:"dismiss-images",cost:"Action",label:`Dismiss Mirror Image (${images} duplicate${images===1?"":"s"})`});
@@ -76,6 +89,11 @@ export function runFeature(hero:Character,b:Battle,id:string,r:ReturnType<typeof
   allocation?:Extract<Command,{kind:"feature"}>["allocation"]){
   // Rebuild from the locked sheet. Never trust labels, targets or costs in a saved menu.
   const option=featureOptions(hero,b,terrain).find(item=>item.id===id);
+  if(option&&!option.reason&&(id==="heroism:auto"||id==="heroism:keep"||id==="heroism:replace")){
+    heroismChoice(b,id==="heroism:keep"?"keep":id==="heroism:replace"?"replace":undefined);
+    r.events.push({kind:"effect",message:option.label+" at the start of your next turn"});
+    return;
+  }
   if(id==="drop-prone"&&option&&!option.reason){
     b.frame.conditions.push({id:"prone",name:"Prone",duration:-1,source:"voluntary"});
     r.events.push({kind:"effect",message:"Dropped prone · no movement spent"});

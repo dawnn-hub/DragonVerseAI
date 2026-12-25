@@ -22,7 +22,8 @@ export function recruitPassive(p:{class:string;level:number}){
 // Only the encounter planner can declare an ambush. A single noticed enemy
 // warns that observer, without automatically alerting the entire party.
 export function determineSurprise(hero:Character,input:Pick<Setup,"party"|"rules">,
-  enemies:{monsterId:string}[],r:ReturnType<typeof createResolver>,onStealth?:(checks:readonly number[])=>void){
+  enemies:{monsterId:string}[],r:ReturnType<typeof createResolver>,onStealth?:(checks:readonly number[])=>void,
+  revivalPenalty:(id:string)=>number=()=>0){
   const surprised=new Set<string>();
   const modern=input.rules.edition==="2024";
   const rolls=enemies.map(e=>{
@@ -42,7 +43,7 @@ export function determineSurprise(hero:Character,input:Pick<Setup,"party"|"rules
   check("player",hero.name,heroPassive(hero,modern,sheet),!modern&&sheet.feats.has("alert"));
   for(const p of input.party){
     if(!p.currentHp)continue;
-    check(p.id,p.name,recruitPassive(p));
+    check(p.id,p.name,recruitPassive(p)-(modern?0:revivalPenalty(p.id)));
   }
   return surprised;
 }

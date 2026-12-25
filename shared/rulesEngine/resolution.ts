@@ -1,10 +1,11 @@
+import type {HeroismPoolChoice} from "./innHeroism";
 import { BUFF_REGISTRY } from "../data/buffRegistry";
 import { DAMAGE_TYPES, resolveDamage, type DamageTypeId } from "../damageTypes";
 
 export type Die = (sides:number)=>number;
 export type Rules = {edition:"2014"|"2024"; flanking:boolean; autoDodge:boolean; showDice:boolean};
 export const defaults:Rules={edition:"2014",flanking:true,autoDodge:true,showDice:true};
-export type Status={spellLevel?:number;mageArmorAC?:number;elapsedMs?:number;images?:number;id:string;name:string;source:string;duration:number};
+export type Status={spellLevel?:number;mageArmorAC?:number;elapsedMs?:number;images?:number;heroismPoints?:number;heroismTemp?:true;heroismChoice?:HeroismPoolChoice;id:string;name:string;source:string;duration:number;revivalPenalty?:number};
 export type Defense={
   resistances?:string[];immunities?:string[];vulnerabilities?:string[];specialResistances?:string[];
   conditions?:Status[]; temporaryHp?:number;
@@ -27,15 +28,33 @@ export function damageType(label:string, fallback="bludgeoning") {
     /axe|sword|claw|scimitar|glaive|halberd|whip/.test(value)?"slashing":fallback);
 }
 const statusKey=(c:Status)=>c.id.toLowerCase().replace(/[ -]/g,"_");
-export function active(list:Status[]=[]){
-  return new Set(list.filter(c=>c.duration!==0).map(statusKey));
+export function heroismProtected(list:Status[]){
+  return list.some(c=>c.id==="heroism"&&c.duration>0&&Number.isSafeInteger(c.heroismPoints)&&c.heroismPoints!>=0);
 }
+export function active(list:Status[]=[]){
+  const effects=new Set(list.filter(c=>c.duration!==0).map(statusKey));
+  // Existing fear remains on its original clock while Heroism suppresses it.
+  if(effects.has("frightened")&&heroismProtected(list))effects.delete("frightened");
+  return effects;
+}
+export function validRevivalPenalty(value:number|undefined){
+  return value!==undefined&&Number.isInteger(value)&&value>=1&&value<=4?value:0;
+}
+export function revivalPenalty(list:readonly Status[]=[]){
+  let penalty=0;
+  for(const status of list)if(status.id==="raise_dead"&&status.duration!==0)
+    penalty=Math.max(penalty,validRevivalPenalty(status.revivalPenalty));
+  return penalty;
+}
+
 // 2014 Protection from Poison is not advantage on all saves or even
 // every Constitution save. The effect must threaten the poisoned condition.
 // Poison damage resistance is independent and handled by damage().
-export function poisonSaveAdvantage(rules:Pick<Rules,"edition">,list:Status[],condition?:string){
-  if(rules.edition==="2014"&&condition==="poisoned"&&active(list).has("protection_from_poison"))
-    return "Protection from Poison";
+export function poisonSaveAdvantage(rules:Pick<Rules,"edition">,list:Status[],condition?:string,poisonDamage=false){
+  if(rules.edition!=="2014")return;
+  const ids=active(list);
+  if(condition==="poisoned"&&ids.has("protection_from_poison"))return "Protection from Poison";
+  if((condition==="poisoned"||poisonDamage)&&ids.has("antitoxin"))return "Antitoxin";
 }
 
 function spendAttackEffect(list:Status[]=[],key:string){
@@ -100,6 +119,10 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const result=roll([name,...why,...components].join(" · "),20,mode==="sum"?1:2,parts.reduce((n,p)=>n+p.value,0),mode);
     return {...result,mode};
   }
+  function revivalMods(mods:Modifier[],list:Status[]|undefined){
+    const penalty=rules.edition==="2014"?revivalPenalty(list):0;
+    return penalty?[...mods,{name:"Raise Dead",value:-penalty}]:mods;
+  }
   function attack(a:Attack){
     const own=active(a.attacker), target=active(a.defender);
     if(rules.edition==="2014"&&a.fearVisible===false)own.delete("frightened");
@@ -126,7 +149,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     const elusive=rules.edition==="2014"&&a.elusive&&!cannotAct(target)&&good.length>0;
     if(elusive)good.length=0;
     const title=a.actor+" · "+a.weapon+" → "+a.target+(feral?" · Feral Senses":"")+(elusive?" · Elusive":"");
-    const test=check(title,a.mods,own,good,bad);
+    const test=check(title,revivalMods(a.mods,a.attacker),own,good,bad);
     // The roll itself consumes these effects, even on cancellation or a miss.
     if(guided)spendAttackEffect(a.defender,"guiding_bolt");
     if(mocked)spendAttackEffect(a.attacker,"vicious_mockery");
@@ -184,7 +207,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
     if(key==="str"&&ids.has("rage")) good.push("rage");
     const mods=[{name:key.toUpperCase(),value:bonus},{name:"cover",value:key==="dex"?cover:0}];
     if(rules.edition==="2014"&&key==="dex"&&ids.has("slow"))mods.push({name:"Slow",value:-2});
-    const test=check(name+" save",mods,ids,good,bad,true);
+    const test=check(name+" save",revivalMods(mods,list),ids,good,bad,true);
     test.total+=resistance(list,dc-test.total);
     if(inspire&&test.total<dc)test.total+=inspire(dc-test.total);
     const passed=test.total>=dc;
@@ -260,7 +283,7 @@ export function createResolver(die:Die, rules:Rules=defaults) {
   function deathRoll(name:string,list:Status[]){
     const ids=active(list);
     const advantage=rules.edition==="2014"&&ids.has("beacon_of_hope")?["Beacon of Hope"]:[];
-    return check(name+" · Death save",[],ids,advantage,[],true);
+    return check(name+" · Death save",revivalMods([],list),ids,advantage,[],true);
   }
   function hasBeacon(list:Status[]){
     return rules.edition==="2014"&&active(list).has("beacon_of_hope");

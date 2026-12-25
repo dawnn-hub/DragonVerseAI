@@ -6,7 +6,7 @@ import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import {innParty} from "@shared/innParty";
 import {summonForm} from "@shared/rulesEngine/conjure";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 
 type Actor=Frame["enemies"][number];
@@ -35,7 +35,7 @@ function detectionDC(b:Battle,hero:Character,a:Actor,target:Actor){
   }else{
     const npc=innParty(b.levels[0]).find(p=>"companion-"+p.id===target.id);
     if(!npc)return;
-    base=recruitPassive(npc);
+    base=recruitPassive(npc)-revivalPenalty(target.conditions);
   }
   // All these beast forms can use smell. A visual bonus (Robe of
   // Eyes) still suffers dim light. Hearing and smell do not.

@@ -7,7 +7,7 @@ import {frame,command} from "../shared/rulesEngine/battle.ts";
 import {summonForm,summonLabel} from "../shared/rulesEngine/conjure.ts";
 import {companionReactions} from "../server/opportunity.ts";
 import {createResolver} from "../shared/rulesEngine/resolution.ts";
-import {cleanupSummons,summonSave,summonProfile} from "../server/summons.ts";
+import {cleanupSummons,summonSave,summonProfile,summonTurn} from "../server/summons.ts";
 
 function setup(){
   const pc={id:"pc",name:"Rowan",class:"druid",race:"human",level:17,str:10,dex:12,con:12,int:12,wis:18,cha:10,inventory:[],
@@ -1156,4 +1156,17 @@ test("a named spirit's Protection policy expires when concentration ends and nev
   cast(3,1);
   assert.ok(!b.summons.ids.includes(first));
   assert.equal(b.protect,undefined);
+});
+
+test("a conjured wolf attacks a Fire Elemental sharing its hex without stepping away first",()=>{
+  const {b,pc,map,cast}=setup();
+  cast();
+  const wolf=b.frame.party[0],elemental=b.frame.enemies[0];
+  elemental.position={...wolf.position};
+  Object.assign(b.monsters[0],{template:"fire_elemental",name:"Fire Elemental"});
+  const r=createResolver(n=>n===20?19:1,b.rules);
+  summonTurn(b,map,pc,wolf,r,()=>assert.fail("A shared hex is within melee reach"));
+  assert.ok(r.events.some(event=>event.kind==="attack"&&event.message.includes("Bite")));
+  assert.ok(r.events.some(event=>event.kind==="roll"&&event.name.includes("Fire Form")));
+  assert.deepEqual(wolf.position,elemental.position);
 });

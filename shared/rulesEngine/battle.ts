@@ -15,7 +15,11 @@ export const forceWall=z.discriminatedUnion("shape",[
 export type ForceWall=z.infer<typeof forceWall>;
 const hp=z.number().int().min(0).max(100000);
 const level=z.number().int().min(1).max(20);
-const conditions=z.array(z.object({id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),elapsedMs:z.number().int().min(0).max(5999).optional(),images:z.number().int().min(1).max(3).optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
+const conditions=z.array(z.object({
+  heroismPoints:z.number().int().min(0).max(30).optional(),
+  heroismChoice:z.enum(["keep","replace"]).optional(),heroismTemp:z.literal(true).optional(),
+  revivalPenalty:z.number().int().min(1).max(4).optional(),
+  id,name:id,spellLevel:z.number().int().min(0).max(9).optional(),mageArmorAC:hp.optional(),elapsedMs:z.number().int().min(0).max(5999).optional(),images:z.number().int().min(1).max(3).optional(),source:z.string().max(200),duration:z.number().int(),saveDC:z.number().optional(),saveType:z.string().optional()})).max(64);
 const actor=z.object({id,position:pos,currentHp:hp,maxHp:hp.optional(),temporaryHp:hp,conditions});
 export const setup=z.object({
   resources:z.object({features:z.record(z.string().regex(/^(?:mount:(?:damage|fallen|dice|drain):)?[a-zA-Z0-9:_ -]{1,80}$/),hp).optional(),wind:z.boolean(),ki:hp.optional(),relentless:hp.optional(),winds:hp.optional(),surges:hp.optional(),endurance:z.boolean().optional(),freeSmite:z.boolean().optional(),spentItems:z.array(id).max(100).optional(),rages:hp,lay:hp}).optional(),
@@ -54,7 +58,7 @@ export const command=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("cast"),spell:id,guardianDirection:z.number().int().min(0).max(5).optional(),restore:z.object({id,name:id,source:z.string().max(200)}).strict().optional(),keepTemp:z.boolean().optional(),flameBonus:z.enum(["fire","radiant"]).optional(),wall:forceWall.optional(),beast:z.enum(beasts).optional(),counterTier:z.number().int().min(3).max(9).optional(),center:pos.optional(),tier:z.number().int().min(0).max(9),target:id,targets:z.array(id).min(1).max(11).optional()}).strict(),
   z.object({kind:z.literal("lay"),target:id,amount:hp.max(100),remedies:z.array(z.number().int().min(0).max(63)).max(20)}).strict(),
   z.object({kind:z.literal("ability"),name:z.enum(["Dodge","Rage","End Rage","Extend Rage","Second Wind","Lay on Hands","Action Surge","Reckless Attack","Patient Defense","Step of the Wind","Step of the Wind (Disengage)","Stillness of Mind"])}).strict(),
-  z.object({kind:z.literal("drink"),name:id}).strict(),
+  z.object({kind:z.literal("drink"),name:id,fast:z.literal(true).optional()}).strict(),
   z.object({kind:z.literal("stabilize"),target:id}).strict(),
   z.object({kind:z.literal("grapple"),target:id}).strict(),
   z.object({kind:z.literal("ready"),trigger:z.literal("afterAttack").optional(),range:z.number().int().min(5).max(600).multipleOf(5).optional()}).strict(),
@@ -95,6 +99,7 @@ export type MountOption={untrainedBarding?:boolean;ac?:number;barding?:string;gu
 export type Battle={
   // Fire Elemental ignition belongs to each victim, not to the attacker.
   burning?:string[];
+  fireFormEntries?:{turn:string;targets:Record<string,string[]>};
   webbing?:Record<string,{source:string;hp:number}>;
   webSpent?:string[];
   drain?:Record<string,number>;
@@ -131,6 +136,7 @@ export type Battle={
   feralSenses?:boolean;
   elusive?:boolean;
   sight?:import("./cover").SightMap;
+  dayClockAtStart?:number;
   speed?:number;
   dashes?:number;
   mobileTargets?:string[];
@@ -140,6 +146,7 @@ export type Battle={
   walk?:Hex[];
   moveOptions?:Record<string,number>;
   walkEntry?:Hex;
+  walkMountId?:string;
   ready?:{trigger?:"afterAttack"|"allyEntry"|"allyHit";weapon:string;reach:number;ranged?:boolean;spell?:string;tier?:number;source?:string};
   readyOptions?:{spell:string;tier:number;range:number;hitOnly?:boolean}[];
   spellZone?:{elapsedMs?:number;wall?:ForceWall;boundMount?:boolean;name:string;center:Hex;tier:number;dc:number;rounds:number;entered:string[];turn?:string;target?:string;reach?:number;burning?:Record<string,{round:number;index:number;elapsedMs?:number}>;burned?:string[];unaware?:string[];exempt?:string[];damageType?:string};
@@ -156,7 +163,7 @@ export type Battle={
   smite?:{target:string;parts:import("./resolution").Part[];options:Omit<import("./resolution").DamageOptions,"onDamage">;
     choices:{tier:number;dice:string}[]};
   stepSources?:{label:string;tier:number;item?:string}[];
-  revivals?:Record<string,{round:number;turn?:string;remainingMs:number}>;
+  revivals?:Record<string,{round:number;turn?:string;remainingMs:number;bodyMs?:number}>;
   deathSaves?:Record<string,import("../combat").DeathSaveState>;
   clawTurns?:Record<string,number>;
   ambushed?:string[];

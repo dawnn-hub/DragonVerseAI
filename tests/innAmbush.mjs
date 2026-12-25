@@ -107,6 +107,65 @@ function wraithLane({row="....#..",enemyQ=6,blocker=false,pc=hero}={}){
   const run=(kind,die=()=>1)=>advanceBattle(b,terrain,pc,typeof kind==="string"?{kind}:kind,die).events;
   return {b,a,terrain,run};
 }
+import {directSunlight} from "../server/innSunlight.ts";
+const hour=3600000;
+test("Only authored open Inn zones capture the server clock for 2014 sunlight",()=>{
+  const template=QUEST_TEMPLATES[0],salt="sunlight-check";
+  const game=new QuestOrchestrator(convertQuestTemplateToQuestBlock(template),1,salt,[1]);
+  const pc={...hero,level:1,activeQuests:[{questId:template.id}]};
+  for(const [zone,cache] of game.getState().encounterCache){
+    const enc=cache.encounters[0];
+    const input={quest:template.id,zone,salt,levels:[1],hp:10,encounter:enc.id,
+      origin:enc.hexPosition,rules:{edition:"2014",flanking:false,autoDodge:false},party:[]};
+    const {battle}=createBattle(pc,input,()=>20,[],{now:8*hour});
+    assert.equal(battle.dayClockAtStart,zone.endsWith("_0")?8*hour:undefined);
+    assert.equal(directSunlight(battle,battle.position),zone.endsWith("_0"));
+    const old=createBattle(pc,input,()=>20).battle;
+    assert.equal(directSunlight(old,old.position),false);
+    const preview=createBattle(pc,{...input,rules:{...input.rules,edition:"2024"}},()=>20,[],{now:8*hour}).battle;
+    assert.equal(preview.dayClockAtStart,undefined);
+  }
+});
+test("Sunlight penalizes Wraith and Wight attacks from the exposed hex across reloads",()=>{
+  for(const template of ["wraith","wight"]){
+    for(const [clock,round,penalty] of [[6*hour,1,true],[20*hour-5000,1,true],
+      [20*hour-5000,2,false],[3*hour,1,false],[undefined,1,false]]){
+      const {b,terrain}=wraithLane({row:"...",enemyQ:1});
+      b.dayClockAtStart=clock;
+      b.round=round;
+      b.monsters[0].template=template;
+      advanceBattle(b,terrain,hero,{kind:"end"},()=>1);
+      const saved=JSON.parse(JSON.stringify(b));
+      const c={kind:"advance"};
+      const events=advanceBattle(b,terrain,hero,c,()=>1).events;
+      assert.deepEqual(advanceBattle(saved,terrain,hero,c,()=>1).events,events);
+      const attacks=events.filter(e=>e.kind==="roll"&&e.sides===20);
+      assert.ok(attacks.length);
+      for(const roll of attacks){
+        assert.equal(roll.faces.length,penalty?2:1);
+        assert.equal(roll.name.includes("Sunlight Sensitivity"),penalty);
+      }
+    }
+  }
+});
+test("Artificial light never adds sunlight, and magical Darkness blocks daylight on its footprint",()=>{
+  const {b,a}=wraithLane({row:"..#.......",enemyQ:1});
+  b.dayClockAtStart=3*hour;
+  b.sight.dark={playerRange:60,lights:[{q:1,r:0,radius:15,bright:15}]};
+  assert.equal(directSunlight(b,a.position),false);
+  b.dayClockAtStart=8*hour;
+  delete b.sight.dark;
+  assert.equal(directSunlight(b,a.position),true);
+  assert.equal(directSunlight(b,{q:2,r:0}),false);
+  assert.equal(directSunlight(b,{q:30,r:0}),false);
+  b.spellZone={name:"darkness",center:a.position,tier:2,rounds:1};
+  b.frame.focus={spellName:"darkness"};
+  assert.equal(directSunlight(b,a.position),false);
+  assert.equal(directSunlight(b,{q:6,r:0}),true);
+  b.spellZone.rounds=0;
+  assert.equal(directSunlight(b,a.position),true);
+});
+
 test("A Wraith phases through a solid object and occupied hex, paying difficult terrain across a saved Ready prompt",()=>{
   const pc=archer(),{b,a,terrain,run}=wraithLane({blocker:true,pc});
   run({kind:"ready",range:10});
@@ -612,12 +671,79 @@ test("an interrupted Fire Elemental attack only rolls its remaining Touch on res
   act(b,"end",1,pc);
   const first=act(b,"advance",12,pc);
   assert.equal(attacksIn(first).length,1);
+  assert.equal(first.filter(e=>e.name==="Fire Form · entry").length,1);
   assert.deepEqual(b.sequence.weapons,["Touch"]);
   const saved=JSON.parse(JSON.stringify(b));
   const next=act(saved,{kind:"react",choice:"dodge"},12,pc);
   assert.equal(attacksIn(next).length,1);
-  assert.equal(saved.frame.hp,118); // 7 + 15 Touch damage, one 10-point burn at turn start
+  assert.ok(!next.some(e=>e.name==="Fire Form · entry"));
+  assert.equal(saved.frame.hp,108); // 10 entry, 7 + 15 Touch and 10 burning
   assert.ok(!saved.pending&&!saved.sequence);
+});
+
+import {fireFormEntry} from "../server/fireForm.ts";
+test("Fire Form enters and stops in a hostile hex after a reloaded readied reaction, only in 2014",()=>{
+  for(const edition of ["2014","2024"]){
+    const b=fixture("fire_elemental");
+    b.rules.edition=edition;
+    b.frame.enemies[0].position.q=2;
+    act(b,{kind:"ready"});
+    act(b,"end");
+    const first=act(b,"advance");
+    assert.ok(b.opportunity?.readied);
+    assert.deepEqual(b.frame.enemies[0].position,{q:1,r:0});
+    assert.ok(!first.some(e=>e.name==="Fire Form · entry"));
+    const copy=JSON.parse(JSON.stringify(b));
+    const command={kind:"opportunity",choice:"pass"};
+    const trace=act(copy,command);
+    assert.deepEqual(act(b,command),trace);
+    assert.deepEqual(JSON.parse(JSON.stringify(copy)),JSON.parse(JSON.stringify(b)));
+    const legacy=edition==="2014";
+    assert.equal(trace.filter(e=>e.name==="Fire Form · entry").length,Number(legacy));
+    assert.equal(trace.filter(e=>e.name==="Burning").length,Number(legacy));
+    assert.deepEqual(b.frame.enemies[0].position,{q:legacy?0:1,r:0});
+    assert.equal(b.frame.hp,legacy?148:150);
+  }
+});
+
+test("Fire Form entry damages the rider and mount once each per turn, across re-entry and reload",()=>{
+  const b=fixture("fire_elemental"),pc={...hero,classFeatures:{feats:["Mounted Combatant"]}};
+  b.mount={id:"horse",name:"Riding Horse",hp:30,maxHp:30,speed:60,large:true,
+    position:{...b.position},riding:true,personal:0,movement:0};
+  const hit=b=>{
+    const a=b.frame.enemies[0],prior={q:1,r:0};
+    a.position={...b.position};
+    const r=createResolver(()=>4,b.rules);
+    fireFormEntry(b,pc,a,prior,r);
+    return r.events;
+  };
+  assert.equal(hit(b).filter(e=>e.name==="Fire Form · entry").length,2);
+  assert.equal(b.frame.hp,146);
+  assert.equal(b.mount.hp,26);
+  assert.deepEqual(b.burning,["player","inn-mount"]);
+  const saved=JSON.parse(JSON.stringify(b));
+  assert.deepEqual(hit(saved),[]);
+  saved.initiative.currentIndex=1;
+  assert.equal(hit(saved).filter(e=>e.name==="Fire Form · entry").length,2);
+  assert.equal(saved.frame.hp,142);
+  assert.equal(saved.mount.hp,22);
+  assert.deepEqual(saved.burning,["player","inn-mount"]);
+});
+
+test("a slowed Fire Elemental still pays difficult terrain to enter a hostile hex",()=>{
+  const lane={...map,"4,0":5,"5,0":5};
+  for(const [start,final,entries] of [[4,0,1],[5,1,0]]){
+    const b=fixture("fire_elemental");
+    const a=b.frame.enemies[0];
+    a.position.q=start;
+    a.conditions=[{id:"slow",source:hero.id,duration:3,name:"Slow"}];
+    const turn=kind=>advanceBattle(b,lane,hero,{kind},()=>1).events;
+    turn("end");
+    const trace=turn("advance");
+    assert.equal(a.position.q,final);
+    assert.equal(trace.filter(e=>e.name==="Fire Form · entry").length,entries);
+    assert.equal(attacksIn(trace).length,1);
+  }
 });
 
 import {webbed} from "../server/spiderWeb.ts";

@@ -5,7 +5,7 @@ import {getAbilityMod} from "@shared/combatStats";
 import {innParty,type Companion} from "@shared/innParty";
 import {getScaledAbilityScores,NPC_CLASS_TEMPLATES} from "@shared/npcCompanions";
 import type {Battle,Frame} from "@shared/rulesEngine/battle";
-import {active,type createResolver} from "@shared/rulesEngine/resolution";
+import {active,revivalPenalty,type createResolver} from "@shared/rulesEngine/resolution";
 import type {Character} from "@shared/schema";
 import {consumeSpellSlot,findLowestAvailableSlot,getSpellSlots} from "@shared/spellcasting";
 import {sees,visibleFear} from "./battleVision";
@@ -102,7 +102,9 @@ export function companionCounter(b:Battle,hero:Character,r:Engine,caster:Actor,s
       const low=poisoned||frightened;
       const reasons=(poisoned?" · poisoned":"")+(frightened?" · frightened":"");
       const dc=10+incoming;
-      const check=r.roll(npc.name+" · Counterspell check DC "+dc+reasons,20,low?2:1,mod,low?"low":"sum").total;
+      const penalty=revivalPenalty(a.conditions);
+      const check=r.roll(npc.name+" · Counterspell check DC "+dc+reasons+(penalty?" · Raise Dead −"+penalty:""),
+        20,low?2:1,mod-penalty,low?"low":"sum").total;
       const total=guidedTotal(b,r,hero.id,a.id,npc.name+" · Counterspell",check,dc);
       success=total+inspiration(b,a,r)(dc-total)>=dc;
     }

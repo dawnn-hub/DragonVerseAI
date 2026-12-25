@@ -34,6 +34,7 @@ interface ZoneTemplate {
   size: "small" | "medium" | "large";
   encounterDensity: "low" | "medium" | "high";
   portalGateItem?: string;
+  openSky?: boolean;
 }
 
 interface QuestObjective {
@@ -386,6 +387,7 @@ export function convertQuestTemplateToQuestBlock(template: QuestTemplate): Quest
       name: zone.name,
       description: `${zone.name} - ${zone.theme} terrain`,
       biome: THEME_TO_BIOME[zone.theme] || 'forest',
+      openSky: zone.openSky,
       size: zone.size,
       dimensions: {
         minWidth: zone.size === 'small' ? 20 : zone.size === 'medium' ? 30 : 40,

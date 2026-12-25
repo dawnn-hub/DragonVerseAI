@@ -81,7 +81,7 @@ export function friendlyArea(b:Battle,hero:Character,r:ReturnType<typeof createR
       const danger=player&&stat==="dex"?dangerSense(hero,b,sees(b,self,{id:"origin",conditions:[],position:origin})):undefined;
       saved=partySave(b,hero,r,a.id,label,stat,bonus,dc,a.currentHp?conditions:
         [...conditions,{id:"unconscious",name:"Unconscious",duration:1,source:"fall"}],
-        cover==="total"?0:cover,poisonSaveAdvantage(b.rules,conditions,spell.condition)??danger);
+        cover==="total"?0:cover,poisonSaveAdvantage(b.rules,conditions,spell.condition,spell.damage?.type==="poison")??danger);
     }
     if(!saved)pushed?.add(a.id);
     const levels=player?resolveCharacter(hero).levels:npc?{[npc.class.toLowerCase()]:npc.level}:{};

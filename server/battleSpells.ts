@@ -1,3 +1,5 @@
+import {endHeroismPools,loseHeroismPool} from "./innHeroism";
+import {innHeroism,willingHeroism} from "@shared/rulesEngine/innHeroism";
 import {fireFormHero} from "./fireForm";
 import {prepareGuardian} from "./guardianCast";
 import {prepareRevival} from "./innRevivify";
@@ -72,6 +74,7 @@ export function stopFocus(b:Battle,source:string){
   if(!f.focus)return;
   if(f.focus.spellName==="Readied spell")delete b.ready;
   const id=SPELL_TO_BUFF_MAP[f.focus.spellName.toLowerCase()];
+  if(id==="heroism")endHeroismPools(b,source);
   const keep=(s:Frame["conditions"][number])=>s.id!==id||s.source!==source;
   f.conditions=f.conditions.filter(keep);
   for(const a of [...f.enemies,...f.party,...b.mountWards??[]])a.conditions=a.conditions.filter(keep);
@@ -86,6 +89,7 @@ export const wearsMetal=(type?:string)=>type?.split(",").some(s=>metalArmor.has(
 // The shared catalog also serves legacy games. Never mutate a catalog entry
 // when applying the rules selected for a particular encounter.
 function battleEffect(name:string,edition:Battle["rules"]["edition"]):SpellEffect|null{
+  if(name==="heroism")return edition==="2014"?innHeroism:null;
   if(name==="false life"&&edition!=="2014")return null;
   if(name==="protection from poison")return edition==="2014"?
     {type:"buff",school:"abjuration",level:2,range:"Touch",targetType:"creature",condition:"protection_from_poison",duration:600}:null;
@@ -254,9 +258,10 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   const wardHP=agathys||falseLife;
   requireRule(c.keepTemp===undefined||wardHP,"This spell does not grant a temporary HP choice");
   const beacon=b.rules.edition==="2014"&&name==="beacon of hope";
+  const heroic=b.rules.edition==="2014"&&name==="heroism";
   const antidote=b.rules.edition==="2014"&&name==="protection from poison";
   const support=beacon||b.rules.edition==="2014"&&(name==="guidance"||name==="resistance");
-  const status=support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
+  const status=heroic||support||antidote||wardHP||mirror||slowing||holdLabel||statusSpells.has(name)?SPELL_TO_BUFF_MAP[name]:undefined;
   const healing=spell.type==="healing"&&spell.healing&&spell.healing.dice>0&&!spell.concentration;
   const word=grant&&(name==="power word kill"||name==="power word stun");
   const zone=isZone(name,b.rules.edition);
@@ -468,6 +473,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   if(spare)requireRule(target!==self&&!b.summons?.ids.includes(target.id)&&dying(b,target.id),
     "Choose a dying companion");
   if(support)requireRule(!b.summons?.ids.includes(target.id),"Changing concentration releases this summon");
+  if(heroic)requireRule(willingHeroism(target)&&!b.summons?.ids.includes(target.id),
+    "Heroism needs a willing, conscious companion or yourself");
   if(name==="mage armor"){
     requireRule(target===self&&!calculateACWithBreakdown(hero).armorType,"Mage Armor requires an unarmored caster");
   }
@@ -489,7 +496,7 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
   let targets=[target];
   const projectiles=projectileCount(name,tier,hero.level);
   const recipients=b.rules.edition==="2014"&&friend?
-    (beacon?allies.length:name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
+    (beacon?allies.length:heroic?tier:name==="bless"?tier+2:name==="invisibility"?tier-1:0):0;
   if(c.targets!==undefined&&!slowing){
     requireRule(Array.isArray(c.targets)&&c.targets.length>0&&c.targets[0]===c.target,
       "Select the primary target first");
@@ -507,6 +514,8 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
       const ally=allies.find(a=>a.id===id);
       requireRule(ally&&!b.deathSaves?.[id]?.dead&&!b.summons?.ids.includes(id)&&
         feet(b.position,ally.position)<=reach,"Choose allies in range who remain after concentration changes");
+      if(heroic)requireRule(willingHeroism(ally),
+        "Heroism needs willing, conscious creatures");
       requirePath(b,b.position,ally.position);
       return ally;
     });
@@ -671,12 +680,13 @@ function resolveCast(b:Battle,hero:Character,c:Extract<Command,{kind:"cast"}>,r:
         }
         // Only the selected pool supplies temporary HP. In particular,
         // replacing Armor of Agathys removes its cold retaliation.
+        for(const effect of f.conditions)loseHeroismPool(b,"player",effect);
         f.temp=points;
         a.conditions=a.conditions.filter(s=>s.id!=="armor_of_agathys"&&s.id!=="false_life");
         log(label+" · "+points+" temporary HP");
       }
       a.conditions=a.conditions.filter(s=>s.id!==status);
-      a.conditions.push({id:status,name,...(mirror?{images:3}:{}),source:hero.id,spellLevel:tier,duration,saveDC:dc,saveType:save});
+      a.conditions.push({id:status,name,...(mirror?{images:3}:{}),...(heroic?{heroismPoints:Math.max(0,mod)}:{}),source:hero.id,spellLevel:tier,duration,...(!heroic?{saveDC:dc,saveType:save}:{})});
       if(a===mount)applyMountWard(b,mountWardKey(b.mount!.id),a.conditions[a.conditions.length-1]);
       log(info.name+" · "+name+" for "+duration+" rounds");
       applied=true;

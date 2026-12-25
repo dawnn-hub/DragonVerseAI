@@ -85,7 +85,13 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           clock={...clock,elapsedHours:(clock.elapsedHours??0)+hours,
             ...ageClock(clock,classLevels(hero).druid??0,worldMs,hours)};
         }
-        carryTravel(receipt.vitals,saved?.vitals,hero,gameMs(clock,worldMs));
+        if(receipt.elapsedHours){
+          clock={...clock,elapsedHours:(clock.elapsedHours??0)+receipt.elapsedHours,
+            ...ageClock(clock,classLevels(hero).druid??0,worldMs,receipt.elapsedHours)};
+        }
+        // Long casting and timed item use can replace travel effects.
+        // Age the updated effects rather than copying the previous ones.
+        carryTravel(receipt.vitals,receipt.elapsedHours||receipt.updatedTravel?receipt.vitals:saved?.vitals,hero,gameMs(clock,worldMs));
         // A successful field spell ends ordinary Invisibility, even outside initiative.
         if(input.action.kind==="cast"&&revealInField(receipt.vitals)){
           receipt.events.push({kind:"effect",message:"Invisibility ends · spell cast"});
@@ -101,7 +107,7 @@ export function registerInnRecovery(app:Express,auth:RequestHandler){
           .onConflictDoUpdate({target:innRecovery.characterId,set:update});
         if(input.action.kind==="drink"||input.action.kind==="cast")
           await tx.update(characters).set(input.action.kind==="drink"?{inventory:hero.inventory}:{spells:hero.spells,inventory:hero.inventory}).where(eq(characters.id,characterId));
-        return {status:200,...receipt,clock};
+        return {status:200,vitals:receipt.vitals,events:receipt.events,clock};
       });
       res.status(result.status).json(result);
     }catch(error){

@@ -1,3 +1,5 @@
+import {availableAntitoxin} from "@shared/rulesEngine/innAntitoxin";
+import {innHeroism,isHeroism} from "@shared/rulesEngine/innHeroism";
 import {weaponProfile} from "@shared/combatStats";
 import {inArea} from "@shared/rulesEngine/area";
 import {crossesWall,spellLight} from "@shared/rulesEngine/cover";
@@ -5,8 +7,8 @@ import {ReadyMenu,ZoneAim} from "@/components/InnSpellTiming";
 import {InnLayOnHands} from "@/components/InnLayOnHands";
 import {InnFeatureChoices} from "@/components/InnFeatureChoices";
 import {songDie,sing} from "@shared/rulesEngine/songOfRest";
-import {lifeSpellSource} from "@shared/rulesEngine/lifeSpells";
-import {ageClock,type InnVitals} from "@shared/expedition";
+import {lifeSpellSource,raiseDeadSource} from "@shared/rulesEngine/lifeSpells";
+import {ageClock,corpseDeadline,type InnVitals} from "@shared/expedition";
 
 import {resolveCharacter} from "@shared/rulesEngine/character";
 import {summonForm} from "@shared/rulesEngine/conjure";
@@ -2085,7 +2087,7 @@ export default function EchoingThreshold() {
       const lines=publish(result.events);
       for(const line of lines)addActivityLog(line,"heal");
       if(action.kind==="cast"&&action.target){
-        toast({title:"Revivify",description:lines.find(line=>line.includes("returns to life"))??"The recruit returns with 1 HP."});
+        toast({title:action.spell,description:lines.find(line=>line.includes("returns to life"))??"The recruit returns with 1 HP."});
         void refreshLedger();
       }else if(action.kind!=="rescue")toast({title:"Recovery",description:vitals.hp+" / "+calculateMaxHP(character)+" HP · "+vitals.spent+" Hit Dice spent"});
       if(action.kind==="cast"||action.kind==="drink")
@@ -2096,28 +2098,44 @@ export default function EchoingThreshold() {
       return false;
     }finally{carePending.current=false}
   };
+  function fieldAntitoxinButton(){
+    if(!character||combatState||opening||ledger?.active||rules.edition!=="2014")return null;
+    const item=availableAntitoxin(character.inventory);
+    if(!item)return null;
+    return <Button size="sm" variant="outline" onClick={()=>void fieldCare({kind:"drink",name:item.name})}>
+      Drink Antitoxin · 1 hour
+    </Button>;
+  }
   function fieldRevivalControls(){
     if(!character||combatState||opening||ledger?.active||rules.edition!=="2014"||!ledger?.vitals?.hp)return null;
     const {max,used,book}=spellBudget(character,"2014");
     const listed=(book.prepared?.length?book.prepared:book.known)?.some(entry=>
       (typeof entry==="string"?entry:(entry as {name?:string})?.name)?.trim().toLowerCase()==="revivify");
-    if(!lifeSpellSource(character,"Revivify","2014")&&
-      !(listed&&spellSource(character,"Revivify",3,"2014")))return null;
-    const tier=Array.from({length:7},(_,i)=>i+3).find(t=>(max[t]??0)>(used[t]??0));
-    if(!tier)return null;
+    const canRevivify=lifeSpellSource(character,"Revivify","2014")||
+      (listed&&spellSource(character,"Revivify",3,"2014"));
+    const canRaise=raiseDeadSource(character,"2014");
+    const slot=(first:number)=>Array.from({length:10-first},(_,i)=>i+first)
+      .find(t=>(max[t]??0)>(used[t]??0));
+    const revivify=canRevivify?slot(3):undefined,raise=canRaise?slot(5):undefined;
+    if(!revivify&&!raise)return null;
     const now=Date.now()*GAME_TIME_SCALE+(ledger.clock?.elapsedHours??0)*hourMs;
-    const fallen=getScaledCompanions(character.level).filter(npc=>{
-      const member=ledger.vitals?.allies?.["companion-"+npc.id];
-      return member?.hp===0&&member.fallen?.dead&&member.revival&&member.revival.until>now;
-    });
-    if(!fallen.length)return null;
-    return <section aria-label="Field Revivify" className="grid gap-1">
-      {fallen.map(npc=><Button key={npc.id} size="sm" disabled={fieldReviving}
+    const options:Array<{target:string;name:string;spell:string;tier:number;price:string}>=[];
+    for(const npc of getScaledCompanions(character.level)){
+      const target="companion-"+npc.id,member=ledger.vitals?.allies?.[target];
+      if(member?.hp!==0||!member.fallen?.dead)continue;
+      if(revivify&&member.revival&&member.revival.until>now)
+        options.push({target,name:npc.name,spell:"Revivify",tier:revivify,price:"300 gp in diamonds"});
+      if(raise&&(corpseDeadline(member,now)??0)>=now+hourMs)
+        options.push({target,name:npc.name,spell:"Raise Dead",tier:raise,price:"1 hour · one diamond worth 500+ gp"});
+    }
+    if(!options.length)return null;
+    return <section aria-label="Field revival" className="grid gap-1">
+      {options.map(({target,name,spell,tier,price})=><Button key={spell+":"+target} size="sm" disabled={fieldReviving}
         onClick={async()=>{
           setFieldReviving(true);
-          try{await fieldCare({kind:"cast",spell:"Revivify",tier,target:"companion-"+npc.id});}
+          try{await fieldCare({kind:"cast",spell,tier,target});}
           finally{setFieldReviving(false);}
-        }}>Revivify {npc.name} · Level {tier} · 300 gp in diamonds</Button>)}
+        }}>{spell} {name} · Level {tier} · {price}</Button>)}
     </section>;
   }
   const spendHitDie=(sides:number)=>{
@@ -5686,7 +5704,8 @@ export default function EchoingThreshold() {
       return false;
     }
     // Get spell effect data
-    const spellEffect = getSpellEffect(spellName);
+    const spellEffect = combatState.serverPhase&&combatState.battleEdition==="2014"&&isHeroism(spellName)?
+      innHeroism:getSpellEffect(spellName);
     if (!spellEffect) {
       toast({ title: "Unknown Spell", description: `No data found for ${spellName}.`, variant: "destructive" });
       return false;
@@ -6063,7 +6082,8 @@ export default function EchoingThreshold() {
       case 'spell':
         // Proper spell resolution with dice, modifiers, and slot consumption
         if (inCombat && combatState) {
-          const spellEffect = getSpellEffect(action.name);
+          const spellEffect = combatState.serverPhase&&combatState.battleEdition==="2014"&&isHeroism(action.name)?
+            innHeroism:getSpellEffect(action.name);
           const isHealingSpell = spellEffect?.type === 'healing';
           const isSelfSpell = spellEffect?.targetType === 'self' || spellEffect?.selfOnly;
           const isAreaSpell = !!spellEffect?.areaOfEffect;
@@ -6299,7 +6319,7 @@ export default function EchoingThreshold() {
       return (
         <>
         {reactionDialog}
-        <div className="fixed top-20 right-4 z-[80]">{fieldRevivalControls()}</div>
+        <div className="fixed top-20 right-4 z-[80]">{fieldAntitoxinButton()}{fieldRevivalControls()}</div>
         {recoverySlots&&<Dialog open onOpenChange={open=>{if(!open)setRecoverySlots(null)}}>
           <DialogContent className="bg-stone-950 border-amber-800 text-amber-100">
             <DialogHeader><DialogTitle>Short rest · Arcane Recovery</DialogTitle>
@@ -10134,6 +10154,7 @@ export default function EchoingThreshold() {
         </div>
 
         <div className="absolute bottom-4 right-4 flex flex-col gap-2">
+          {fieldAntitoxinButton()}
           {fieldRevivalControls()}
           {expedition.hp===0&&!!expedition.wakeHours&&<Button disabled={!!ledger?.active}
             onClick={()=>void fieldCare({kind:"wait"})}>Stable · Wait {expedition.wakeHours} h to wake with 1 HP</Button>}
