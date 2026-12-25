@@ -867,27 +867,29 @@ function hunt(beast,steps=4){
   const a=b.frame.party[0],t=b.frame.enemies[0];
   a.position={q:3,r:0};
   t.position={q:4+steps,r:0};
-  if(b.frame.party[1])b.frame.party[1].position={q:2,r:2};
+  b.frame.party.slice(1).forEach((ally,i)=>ally.position={q:2,r:i-3});
   run("end");
   return {...game,a,t};
 }
-for(const [beast,base,hp,mighty,dc,weapon,loss] of [
-  ["tiger",2,37,47,13,"Bite",8],
-  ["saber_toothed_tiger",1,52,66,14,"Claw",13]
+for(const [beast,base,hp,mighty,dc,weapon,loss,speed] of [
+  ["tiger",2,37,47,13,"Bite",8,40],
+  ["saber_toothed_tiger",1,52,66,14,"Claw",13,40],
+  ["lion",2,26,34,13,"Bite",8,50],
+  ["panther",8,13,19,12,"Bite",6,50]
 ]){
   test(beast+" uses its 2014 stat block, pack size, senses, Mighty Summoner and travel ledger",()=>{
     const {b,run,pc}=setup();
     const m=summonForm(beast);
-    assert.equal(m.darkvision,base===2?60:undefined);
+    assert.equal(m.darkvision,beast==="tiger"?60:undefined);
     assert.equal(m.hitPoints,hp);
     assert.equal(m.pounce.dc,dc);
     assert.equal(m.armorClass,12);
-    assert.equal(m.speed.walk,40);
+    assert.equal(m.speed.walk,speed);
     pc.subclass="Circle of the Shepherd";
     run(summon(beast,9));
     assert.equal(b.frame.party.length,4*base);
     const [a]=b.frame.party;
-    assert.deepEqual(summonProfile(b,a).abilities,["Pounce","Keen Smell"]);
+    assert.deepEqual(summonProfile(b,a).abilities,beast==="lion"?["Pack Tactics","Pounce","Keen Smell"]:["Pounce","Keen Smell"]);
     assert.equal(a.currentHp,mighty);
     a.currentHp--;
     const saved=JSON.parse(JSON.stringify(leaveSummons(b,1000)));
@@ -920,7 +922,7 @@ for(const [beast,base,hp,mighty,dc,weapon,loss] of [
   });
   test(beast+" allows no free attack after a miss, successful save, Slow, short or bent approach, Dash or lethal claw",()=>{
     for(const mode of ["miss","save","slow","short","bent","dash","kill","adjacent"]){
-      const {a,t,map,run}=hunt(beast,mode==="short"?3:mode==="adjacent"?0:mode==="dash"?9:4);
+      const {a,t,map,run}=hunt(beast,mode==="short"?3:mode==="adjacent"?0:mode==="dash"?speed/5+1:4);
       if(mode==="short")map["4,0"]=10;
       if(mode==="bent")delete map["5,0"];
       if(mode==="slow")a.conditions.push({id:"slow",name:"Slow",source:"e",duration:2});
@@ -1171,4 +1173,20 @@ test("a conjured wolf attacks a Fire Elemental sharing its hex without stepping 
   assert.ok(r.events.some(event=>event.kind==="attack"&&event.message.includes("Bite")));
   assert.ok(r.events.some(event=>event.kind==="roll"&&event.name.includes("Fire Form")));
   assert.deepEqual(wolf.position,elemental.position);
+});
+
+test("Lions combine Pack Tactics and Pounce without applying wolf knockdown to a normal bite",()=>{
+  for(const beast of ["lion","panther"])for(const steps of [0,4])for(const stunned of [false,true]){
+    const {b,t,run}=hunt(beast,steps);
+    const ally=b.frame.party[1];
+    ally.position={q:t.position.q,r:1};
+    if(stunned)ally.conditions.push({id:"stunned",name:"Stunned",source:"foe",duration:1});
+    const advantage=beast==="lion"&&!stunned;
+    const faces=advantage?[1,10,1,10,10]:[10,1,10,10];
+    const events=run("advance",n=>n===20?faces.shift():1);
+    assert.equal(events.some(e=>e.name?.includes("Pack Tactics")),advantage);
+    assert.equal(events.filter(e=>e.kind==="attack").length,steps?2:1);
+    assert.equal(t.conditions.some(c=>c.id==="prone"),!!steps);
+    assert.equal(events.filter(e=>e.kind==="save").length,steps?1:0);
+  }
 });

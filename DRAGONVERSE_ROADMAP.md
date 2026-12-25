@@ -4,6 +4,23 @@ The first playable target is a two-hour single-player adventure from the Inn, al
 
 ## Current handoff
 
+### Single-player Inn priorities, December 25, after 381c9f4
+
+**Mounted combat is the lowest priority.** Preserve existing play and regression coverage. Defer additional mounted mechanics until the other combat work below is complete. This order supersedes older handoffs.
+
+1. Finish spell interruptions and reactions. Extend Ready beyond the supported perceptible triggers, handle competing reactions in order and verify save/resume at each choice. Recheck action costs, sight, cover and hidden targets through each interruption.
+2. Implement actual interrupted rests. Save camp location, elapsed rest and eligible party before an encounter. Restart interrupted short rests and account for strenuous activity during long rests before granting recovery. Verify interruption, withdrawal, reload and retry without duplicate benefits.
+3. Continue spell, class and creature coverage, including remaining Greater Restoration effects, Wall of Force geometry, field targeting, enemy and companion decisions, summon movement and terrain. Verify the character sheet and saved costs across a complete solo and recruited Inn adventure.
+4. **Last**, address pre-battle mounted setup, mounted surprise, persistent positioning and remaining independent mount decisions. Re-run the entire combat audit before declaring completion. Graphics remain on hold.
+
+### Combat changes in this pass
+
+- The 2014 [Ready action](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#Ready) can answer a visible enemy's completed one-action spell with a weapon or offensive spell. Resolve damage and concentration first. Passing retains the reaction. A countered spell, bonus-action Misty Step or reaction spell does not trigger this option.
+- A Mage at half HP or less can defend Magic Missile by countering a newly cast Shield or Counterspell. The health threshold is an AI decision. The [2014 reaction timing](https://www.dndbeyond.com/sources/dnd/sac/sage-advice-compendium) still requires sight, range, a reaction and a slot. Eldric can intervene if eligible.
+- [Lion](https://www.dndbeyond.com/monsters/16944-lion) and [Panther](https://www.dndbeyond.com/monsters/16976-panther) join Conjure Animals. Both can pounce, only the lion has Pack Tactics, and neither gets a wolf's bite knockdown. The picker shows defenses, speed and traits. Running Leap and vertical climbing are still open.
+- Recruits now reassess [Hit Dice](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/adventuring#ShortRest) after each roll, spending further dice below half their current maximum. This threshold is an Inn AI choice. Song of Rest applies once per recovering listener. Eldric selects the highest legal combined value of spent slots for [Arcane Recovery](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes#ArcaneRecovery). As with the hero, the Inn uses a qualifying long rest as the daily reset. His use survives encounter transitions and rehire.
+- All 873 combat checks passed with zero skips. TypeScript and the production build passed. Disposable PostgreSQL replays covered concurrent Ready release, roster recovery and summon dismissal. Chromium resumed a saved reaction after Magic Missile, fired the longbow through the Inn dialog, and verified one arrow spent after reload. These focused checks leave the full campaign audit open.
+
 ### Inn combat, December 25, after e832c11
 
 - The 2014 Inn records a stabilized hero's wake deadline on the expedition clock. At expiry the hero wakes with 1 HP. Explicit waiting advances only the remaining time and settles once on retry. A hero at 0 HP cannot start a rest. Older stable saves that only have wake hours can still use explicit waiting. See the [2014 stabilization rules](https://www.dndbeyond.com/sources/dnd/basic-rules-2014/combat#StabilizingaCreature).

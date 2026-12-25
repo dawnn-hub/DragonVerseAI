@@ -40,7 +40,7 @@ import {companionDefense,expireCompanionShield} from "./companionReactions";
 import {webSense} from "./zoneRestraints";
 import {cleanupZone,escapeZone,spikeTerrain,spikeCost,zonePath,zoneStart,zoneEnd,zoneEnter} from "./spellZones";
 import {componentFailure} from "@shared/rulesEngine/components";
-import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,offerSentinel,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
+import {duelistBonus,playerCanReact,expireFocus,reveal,onEntry,afterAttack,afterCast,offerSentinel,monsterReaction,companionReactions,offerStrike,strikeLeavingEnemy} from "./opportunity";
 import {dead,defeated,dying,stabilize,consumeHelp} from "./firstAid";
 import {rollDeathSave,createInitialDeathSaveState} from "@shared/combat";
 import {calculateAC,calculateACWithBreakdown,untrainedArmor,calculateSavingThrow,getAbilityMod,getProficiencyBonus} from "@shared/combatStats";
@@ -1362,7 +1362,8 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       }else effect(r,"Passed · reaction available");
     }else if(c.choice==="cast")warCaster(hero,b,c.spell,c.tier,r);
     else if(c.choice==="strike"){
-      if(choice.readied&&(!b.ready||!!choice.afterAttack!==(b.ready.trigger==="afterAttack")))
+      const expectedTrigger=choice.afterCast?"afterCast":choice.afterAttack?"afterAttack":undefined;
+      if(choice.readied&&(!b.ready||b.ready.trigger!==expectedTrigger))
         throw new RangeError("Readied action expired");
       if(choice.readied&&b.ready?.spell)releaseSpell(hero,b,a.id,r);
       else{
@@ -1389,7 +1390,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
       if(c.choice==="pass"&&choice.readied&&offerSentinel(b,hero,a,choice.target,r))return r.events;
       continueAttacks(b,hero,r);
     }
-    else if(a.currentHp){
+    else if(!choice.afterCast&&a.currentHp){
       const terrain=enemyTerrain(b,map,a),spent=choice.movementSpent??0;
       // A Sentinel hit cancels this departure and prevents standing, but
       // leaves an action for any legal attack from the interrupted hex.
@@ -1506,6 +1507,7 @@ export function runActor(b:Battle,map:Terrain,hero:Character,c:Extract<Command,{
     }
     if(b.pending||b.opportunity||b.counter)return r.events;
   }
+  if(b.ready?.completedCast&&afterCast(b,hero,heroActor(b),r))return r.events;
   loseDefenses(b,hero,r);
   if(!resumed){
     zoneEnd(b,hero,r,actor.id);

@@ -4,6 +4,7 @@ export const hourMs=3600000;
 export const corpseLifetimeMs=10*24*hourMs;
 type RevivalWindow={savedAt:number;until:number};
 export type AllyVitals={
+  arcaneRecoveryUsed?:true;
   revival?:RevivalWindow;
   corpse?:RevivalWindow;
   revivalPenalty?:number;

@@ -323,3 +323,85 @@ test("an automatic Counterspell spends neither Guidance nor a Lucky reroll",()=>
   advanceBattle(b,map,pc,{kind:"counter",tier:3},()=>assert.fail("no check"));
   assert.ok(b.frame.conditions.some(c=>c.id==="guidance"));
 });
+
+function woundedVolley(){
+  const pc=wizard(),initial=fixture();
+  initial.frame.enemies[0].currentHp=20;
+  const b=open(initial,pc);
+  assert.equal(b.counter.spell,"Magic Missile");
+  return {pc,b,mage:b.frame.enemies[0]};
+}
+
+test("A wounded Mage can interrupt a new Shield or Counterspell during its own volley after reload",()=>{
+  for(const shield of [true,false]){
+    const {pc,b}=woundedVolley();
+    const cmd={kind:"counter",shield,tier:shield?null:3};
+    const events=act(b,cmd,1,pc);
+    assert.ok(events.some(e=>e.message?.includes((shield?"Shield":"Counterspell")+" interrupted")));
+    assert.equal(b.frame.hp,144);
+    assert.equal(b.frame.conditions.some(c=>c.id==="shield"),false);
+    assert.deepEqual(b.spentReactions,["e"]);
+    assert.equal(b.effects["mage:e:1"],1);
+    assert.equal(b.effects["mage:e:3"],1);
+    assert.equal(events.filter(e=>e.sides===4).length,1);
+    assert.throws(()=>act(b,cmd,1,pc));
+    assert.deepEqual(pc.spells.slotsUsed,shield?{1:1}:{3:1});
+  }
+});
+
+test("Eldric counters a wounded Mage's response before the player's Shield resolves",()=>{
+  const {pc,b}=woundedVolley(),id="companion-eldric-stormweaver";
+  b.frame.party.push({id,position:{q:0,r:1},currentHp:25,temporaryHp:0,conditions:[]});
+  b.partyResources[id]={used:{}};
+  b.levels.push(8);
+  const events=act(b,{kind:"counter",tier:null,shield:true},1,pc);
+  assert.deepEqual(b.spentReactions,["e",id]);
+  assert.deepEqual(b.partyResources[id].used,{3:1});
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  assert.equal(b.effects["mage:e:3"],1);
+  assert.equal(b.frame.hp,150);
+  assert.ok(events.some(e=>e.message?.includes("all darts blocked")));
+  assert.ok(!events.some(e=>e.kind==="roll"));
+});
+
+test("Countering Shield requires sight, range, a free reaction and 2014 casting rules",()=>{
+  for(const reason of ["blind","distant","spent","preview","no slots"]){
+    const {pc,b,mage}=woundedVolley();
+    if(reason==="blind")mage.conditions.push(status("blinded"));
+    if(reason==="distant")mage.position.q=13;
+    if(reason==="spent")b.spentReactions=["e"];
+    if(reason==="preview")b.rules.edition="2024";
+    if(reason==="no slots")b.effects["mage:e:3"]=3;
+    const events=act(b,{kind:"counter",tier:null,shield:true},1,pc);
+    assert.equal(b.effects["mage:e:3"],reason==="no slots"?3:undefined,reason);
+    assert.equal(b.frame.hp,150,reason);
+    assert.ok(events.some(e=>e.message?.includes("all darts blocked")),reason);
+    assert.deepEqual(pc.spells.slotsUsed,{1:1});
+  }
+});
+
+test("An interrupted Shield still consumes the reaction needed for a readied attack",()=>{
+  const {pc,b}=woundedVolley();
+  b.ready={trigger:"afterCast",weapon:"Unarmed Strike",reach:5};
+  act(b,{kind:"counter",tier:null,shield:true},1,pc);
+  assert.equal(b.phase,"player");
+  assert.equal(b.opportunity,undefined);
+  assert.equal(b.ready,undefined);
+  assert.equal(b.frame.hp,144);
+  assert.deepEqual(pc.spells.slotsUsed,{1:1});
+});
+
+test("The Mage tests against Shield's cast level when a lower slot is unavailable",()=>{
+  for(const face of [10,11]){
+    const initial=fixture(),pc=wizard();
+    pc.spells.slotsUsed={1:2,3:2};
+    initial.frame.enemies[0].currentHp=20;
+    const b=open(initial,pc);
+    assert.equal(b.counter.shield,4);
+    const events=act(b,{kind:"counter",tier:null,shield:true},face,pc);
+    assert.equal(events.filter(e=>e.name?.includes("Counterspell check DC 14")).length,1);
+    assert.equal(b.frame.hp,face===11?135:150);
+    assert.deepEqual(pc.spells.slotsUsed,{1:2,3:2,4:1});
+    assert.equal(b.effects["mage:e:3"],1);
+  }
+});

@@ -1,7 +1,7 @@
 import {getHexNeighbors,hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {fireFormAlly} from "./actorTurns";
 import {getAbilityMod} from "@shared/combatStats";
-import {beasts,packSize,summonForm,type Beast} from "@shared/rulesEngine/conjure";
+import {beasts,packSize,summonForm,summonTraits,type Beast} from "@shared/rulesEngine/conjure";
 import {MONSTER_REGISTRY} from "@shared/innMonsters";
 import type {Companion} from "@shared/innParty";
 import {classLevels} from "@shared/rulesEngine/classLevels";
@@ -40,7 +40,7 @@ export function summonProfile(b:Battle,a:Actor):Companion|undefined{
   if(!b.summons?.ids.includes(a.id))return;
   const m=form(b);
   return {id:a.id,name:summonName(b,a.id),class:"Beast",level:1,portrait:undefined,description:"Conjured fey",
-    maxHp:spiritMaximum(b,a.id,m.hitPoints),ac:m.armorClass,attacks:m.attacks,abilities:[m.pounce?"Pounce":m.knockdown?"Pack Tactics":"Multiattack",m.keen],preparedSpells:[],knownCantrips:[]};
+    maxHp:spiritMaximum(b,a.id,m.hitPoints),ac:m.armorClass,attacks:m.attacks,abilities:summonTraits(m),preparedSpells:[],knownCantrips:[]};
 }
 export function summonSave(b:Battle,a:Actor,stat:string){
   if(!b.summons?.ids.includes(a.id))return;
@@ -191,7 +191,7 @@ function primary(m:ReturnType<typeof summonForm>){
 }
 export function summonStrike(b:Battle,hero:Character,a:Actor,t:Actor,r:Engine,weapon=primary(form(b)),pouncing=false){
   const m=form(b),def=b.monsters.find(x=>x.id===t.id)!;
-  const pack=m.knockdown&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
+  const pack=m.packTactics&&[...allies(b),{...observer(b),currentHp:b.frame.hp}].some(x=>x.id!==a.id&&x.currentHp>0&&
     !cannotAct(active(x.conditions))&&hexDistance(x.position,t.position)<=1);
   const hit=r.attack({...attackVision(b,a,t),castShield:()=>mageShield(b,hero,t,r),
     actor:summonName(b,a.id),weapon:weapon.name,target:def.name,ac:def.ac,close:true,

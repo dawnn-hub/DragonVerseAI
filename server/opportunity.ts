@@ -179,7 +179,20 @@ function readyAfterAttack(b:Battle,hero:Character,player:Actor,r:Engine,priorHp?
   return b.ready.trigger==="afterAttack"&&offerReady(b,hero,player,attacker,[],seq.target,r);
 }
 
-function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine){
+// Consume the event once, even if concentration broke or the spell made
+// its caster invisible. Passing does not end Ready for a later caster.
+export function afterCast(b:Battle,hero:Character,player:Actor,r:Engine){
+  const ready=b.ready;
+  if(!ready?.completedCast)return false;
+  const {caster,spell}=ready.completedCast;
+  delete ready.completedCast;
+  if(b.rules.edition!=="2014"||ready.trigger!=="afterCast"||
+    b.initiative.combatants[b.initiative.currentIndex]?.id!==caster)return false;
+  const mage=b.frame.enemies.find(a=>a.id===caster);
+  return !!mage?.currentHp&&offerReady(b,hero,player,mage,[],caster,r,spell);
+}
+
+function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],target:string,r:Engine,afterCast?:string){
   const ready=b.ready;
   if(!ready||b.reacted||hexDistance(player.position,mover.position)*5>ready.reach||!canSeeAndReact(b,player,mover))return false;
   if(ready.spell&&!canRelease(b,mover.id))return false;
@@ -197,10 +210,10 @@ function offerReady(b:Battle,hero:Character,player:Actor,mover:Actor,path:Hex[],
   if(!ready.spell&&(weapon.name!==ready.weapon||weapon.reach!==ready.reach))return false;
   const name=b.monsters.find(x=>x.id===mover.id)!.name;
   const attacked=ready.trigger==="afterAttack";
-  b.opportunity={readied:true,...(attacked?{afterAttack:true}:{}),...(ready.ranged?{ranged:true}:{}),
+  b.opportunity={readied:true,...(afterCast?{afterCast}:{}),...(attacked?{afterAttack:true}:{}),...(ready.ranged?{ranged:true}:{}),
     mover:mover.id,name,path,target,weapon:weapon.name};
   b.phase="reaction";
-  r.events.push({kind:"reaction",message:name+(attacked?" finished a weapon attack":" entered your reach")});
+  r.events.push({kind:"reaction",message:name+(afterCast?" finished casting "+afterCast:attacked?" finished a weapon attack":" entered your reach")});
   return true;
 }
 

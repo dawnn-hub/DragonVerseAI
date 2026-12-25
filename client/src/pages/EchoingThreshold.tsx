@@ -2006,8 +2006,8 @@ export default function EchoingThreshold() {
   const [recoverySlots,setRecoverySlots]=useState<number[]|null>(null);
   const [song,setSong]=useState(0);
   const [triggerFeet,setTriggerFeet]=useState(10);
-  const [respondToAttack,setRespondToAttack]=useState(false);
-  const readyTrigger=combatState?.battleEdition==="2014"&&respondToAttack?"afterAttack" as const:undefined;
+  const [weaponTrigger,setWeaponTrigger]=useState<"entry"|"afterAttack"|"afterCast">("entry");
+  const readyTrigger=combatState?.battleEdition==="2014"&&weaponTrigger!=="entry"?weaponTrigger:undefined;
   const canReadyWeapon=!!combatState&&!combatState.playerActionUsed&&!combatState.attacksUsed&&
     (combatState.battleEdition==="2014"? !combatState.ready&&!active(combatState.playerConditions).has("surprised")&&
       !(combatState.playerBonusUsed&&active(combatState.playerConditions).has("slow")):!combatState.playerHasUsedReaction);
@@ -6562,10 +6562,12 @@ export default function EchoingThreshold() {
             <h2 id="incoming-spell" className="text-xl font-serif text-amber-300">{combatState.counter.name} casts {combatState.counter.spell}{combatState.counter.targetName&&" at "+combatState.counter.targetName}</h2>
             {combatState.counter.center&&<p>{combatState.counter.spell==="Misty Step"?"Teleport to hex ":combatState.counter.spell==="Cone of Cold"?"60 ft cone toward hex ":"20 ft radius around hex "}{combatState.counter.center.q}, {combatState.counter.center.r}</p>}
             <p className="my-3">{combatState.counter.tier?"Level "+combatState.counter.tier:"Cantrip"} · Choose one reaction or let the spell resolve.</p>
+            {rules.edition==="2014"&&["Magic Missile","Mage Armor","Greater Invisibility"].includes(combatState.counter.spell)&&
+              <p className="mb-3 text-sm text-amber-200">A wounded Mage can counter your reaction. You still spend the slot if interrupted.</p>}
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               {combatState.counter.tiers.map(tier=><Button key={tier} onClick={()=>void advanceServer({kind:"counter",tier})}>
-                Counterspell · Level {tier} · {tier>=combatState.counter!.tier?"Automatic":"DC "+(10+combatState.counter!.tier)}
+                Counterspell · Level {tier} · {tier>=combatState.counter!.tier?"No check":"DC "+(10+combatState.counter!.tier)}
               </Button>)}
               {combatState.counter.shield&&<Button onClick={()=>void advanceServer({kind:"counter",tier:null,shield:true})}>
                 Shield · Level {combatState.counter.shield} · Block all darts
@@ -6578,7 +6580,7 @@ export default function EchoingThreshold() {
             onCancel={e=>{e.preventDefault();void advanceServer({kind:"opportunity",choice:"pass"})}}
             className="m-auto max-w-[min(26rem,92vw)] rounded-xl border border-amber-600 bg-stone-950 text-amber-50 p-5 shadow-xl backdrop:bg-black/65">
             <h2 id="opportunity-label" className="text-xl font-serif text-amber-300">{combatState.ready?.spell&&combatState.opportunity.readied?"Release "+combatState.ready.spell:combatState.opportunity.readied?"Readied attack":"Opportunity attack"}</h2>
-            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.afterAttack?"just made a weapon attack. React before the next attack or pass.":combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
+            <p className="my-3">{combatState.opportunity.name} {combatState.opportunity.afterCast?"finished casting "+combatState.opportunity.afterCast+". Respond now or pass.":combatState.opportunity.afterAttack?"just made a weapon attack. React before the next attack or pass.":combatState.opportunity.readied?"entered your chosen range. Strike now or keep your reaction.":"is leaving your reach. You can strike before it moves."}</p>
             {turnError&&<p role="alert" className="text-red-300">{turnError}</p>}
             <div className="grid gap-2">
               <Button onClick={()=>void advanceServer({kind:"opportunity",choice:"strike"})}>
@@ -6716,17 +6718,18 @@ export default function EchoingThreshold() {
                   onClick={()=>void playerAction({kind:"stand"})}>Stand · {Math.floor((combatState.walkSpeed??30)/2)} ft</Button>}
               {combatState.battleEdition==="2014"&&canReadyWeapon&&
                 <label className="text-xs text-sky-200">Ready weapon
-                  <select className="ml-1 bg-stone-900" value={readyTrigger??"entry"} onChange={e=>setRespondToAttack(e.target.value==="afterAttack")}>
+                  <select className="ml-1 bg-stone-900" value={readyTrigger??"entry"} onChange={e=>setWeaponTrigger(e.target.value as typeof weaponTrigger)}>
                     <option value="entry">On entry</option><option value="afterAttack">After enemy weapon attack</option>
+                    <option value="afterCast">After enemy casts a one-action spell</option>
                   </select>
                 </label>}
               {canReadyWeapon&&
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-sky-200" disabled={turnBusy}
-                  title={readyTrigger?"React after a visible enemy in reach makes a weapon attack on its turn.":"React when a visible enemy enters your reach."}
+                  title={readyTrigger==="afterCast"?"React after a visible enemy in reach completes a one-action spell.":readyTrigger?"React after a visible enemy in reach makes a weapon attack on its turn.":"React when a visible enemy enters your reach."}
                   onClick={()=>void playerAction({kind:"ready",trigger:readyTrigger})}>Ready melee · Action</Button>}
               {canReadyWeapon&&
                 !combatState.grip&&!combatState.wild&&weaponProfile(resolveCharacter(character).weapon).ranged&&
-                <label className="text-xs text-sky-200">{readyTrigger?"Attack within":"Enemy enters"}
+                <label className="text-xs text-sky-200">{readyTrigger==="afterCast"?"Caster within":readyTrigger?"Attack within":"Enemy enters"}
                   <input aria-label="Readied shot distance in feet" type="number" min={5} step={5} max={weaponProfile(resolveCharacter(character).weapon).far}
                     className="w-14 mx-1 bg-stone-900" value={triggerFeet} onChange={e=>setTriggerFeet(Number(e.target.value))}/>ft
                   <Button size="sm" variant="ghost" disabled={turnBusy||triggerFeet<5||triggerFeet%5!==0||triggerFeet>weaponProfile(resolveCharacter(character).weapon).far}

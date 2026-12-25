@@ -195,7 +195,7 @@ export function recordParty(b:Battle,prior:InnVitals|null|undefined,die:Die,even
     const wakeHours=timer(a.id,hp,old?.wakeHours);
     const stableDeadline=old?.wakeAt&&(!priorFalls||fall&&priorFalls.has(fall))?old.wakeAt:undefined;
     const wakeAt=wakeHours?(stableDeadline??(classic&&now!==undefined?now+wakeHours*hourMs:undefined)):undefined;
-    allies[a.id]={hp,spent,...budget,...(revival?{revival}:{}),...(corpse?{corpse}:{}),
+    allies[a.id]={hp,spent,...budget,...(old?.arcaneRecoveryUsed?{arcaneRecoveryUsed:true}:{}),...(revival?{revival}:{}),...(corpse?{corpse}:{}),
       ...(penalty?{revivalPenalty:penalty}:{}),
       fallen:hp?undefined:fall,wakeHours,...(wakeAt?{wakeAt}:{})};
   }
@@ -277,6 +277,34 @@ export function waitForRecovery(v:InnVitals,now?:number){
   return {...v,hp:1,wakeHours:undefined,wakeAt:undefined};
 }
 
+// Pick the largest legal total, preferring higher tiers for ties. Taking
+// the highest slot greedily can waste a point (e.g. 3 vs 2+2 at level 8).
+function recoverWizardSlots(level:number,member:AllyVitals){
+  if(member.arcaneRecoveryUsed)return [];
+  const limit=Math.ceil(level/2),slots=getSpellSlots("wizard",level);
+  const plans=new Map<number,number[]>([[0,[]]]);
+  for(let tier=5;tier>=1;tier--){
+    const count=member.used[tier]??0;
+    if(!Number.isSafeInteger(count)||count>(slots[tier]??0))continue;
+    for(let i=0;i<count;i++){
+      for(let total=limit;tier<=total;total--){
+        const previous=plans.get(total-tier);
+        if(previous&&!plans.has(total))plans.set(total,[...previous,tier]);
+      }
+    }
+  }
+  const choice=plans.get(Math.max(...plans.keys()))!;
+  if(choice.length){
+    member.arcaneRecoveryUsed=true;
+    member.used={...member.used};
+    for(const tier of choice){
+      member.used[tier]--;
+      if(!member.used[tier])delete member.used[tier];
+    }
+  }
+  return choice;
+}
+
 export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014"|"2024",die:Die,now?:number){
   const r=createResolver(die);
   for(const npc of innParty(hero.level)){
@@ -294,6 +322,7 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
     // Waking at 1 HP during the rest does not qualify for its benefits.
     if(long&&edition==="2014"){
       clearDrain(v,id);
+      delete member.arcaneRecoveryUsed;
       const penalty=validRevivalPenalty(member.revivalPenalty);
       if(penalty>1)member.revivalPenalty=penalty-1;
       else delete member.revivalPenalty;
@@ -301,11 +330,23 @@ export function restAllies(hero:Character,v:InnVitals,long:boolean,edition:"2014
         (penalty>1?"penalty reduced to −"+(penalty-1):"penalty cleared")});
     }
     const before=member.hp,spent=Math.min(member.spent,npc.level);
-    const next=restMember({...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con},long,
-      ()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides,edition);
-    const result=sing(spent,next,v.song??0,d=>r.roll(npc.name+" · Song of Rest",d).kept,before);
-    member.hp=result.currentHp;
-    member.spent=result.spent;
+    const roll=()=>(r.roll(npc.name+" · Hit Die",sides).kept-1)/sides;
+    // Reassess after each roll. Conserve remaining dice once out of
+    // immediate danger. A failed roll does not consume Song of Rest.
+    let song=v.song??0;
+    let state={...npc,maxHp:long?npc.maxHp:cap,currentHp:before,spent,con};
+    do{
+      const next=restMember(state,long,roll,edition);
+      const result=sing(state.spent,next,song,d=>r.roll(npc.name+" · Song of Rest",d).kept,state.currentHp);
+      if(result.currentHp>state.currentHp)song=0;
+      state={...state,...result};
+    }while(!long&&edition==="2014"&&state.spent<npc.level&&state.currentHp*2<cap);
+    member.hp=state.currentHp;
+    member.spent=state.spent;
+    if(!long&&edition==="2014"&&npc.class==="Wizard"){
+      const tiers=recoverWizardSlots(npc.level,member);
+      if(tiers.length)r.events.push({kind:"effect",message:npc.name+" · Arcane Recovery · restored slot levels "+tiers.join(", ")});
+    }
     member.wind=false;
     if(long||npc.class.toLowerCase()==="warlock")member.used={};
     if(member.hp>before)r.events.push({kind:"effect",message:npc.name+" regains "+(member.hp-before)+" HP."});

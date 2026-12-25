@@ -294,7 +294,8 @@ test("short and long rests recover only eligible companion resources, including 
   assert.equal(rolls(events).length,1);
   assert.equal(short.allies[f].spent,fighter.level);
   assert.equal(short.allies[f].wind,false);
-  assert.deepEqual(short.allies[w].used,{1:1});
+  assert.deepEqual(short.allies[w].used,{});
+  assert.equal(short.allies[w].arcaneRecoveryUsed,true);
   restAllies(hero,short,false,"2014",noDie);
   const long=restVitals(hero,short,true,"2014","second");
   restAllies(hero,long,true,"2014",noDie);
@@ -324,11 +325,13 @@ test("Song of Rest adds one die per recovering companion and preserves the hero'
     [id(wizard)]:{hp:1,spent:0,wind:false,used:{1:1}}
   }},false,"2014","camp");
   const events=restAllies(bard,v,false,"2014",s=>s);
-  assert.deepEqual(rolls(events).map(r=>r.kept),[10,6,6,6]);
+  assert.deepEqual(rolls(events).map(r=>r.kept),[10,6,10,10,6,6,6,6]);
   assert.equal(rolls(events).filter(r=>r.name.includes("Song of Rest")).length,2);
   assert.equal(v.song,6);
-  assert.equal(v.allies[id(fighter)].spent,1);
-  assert.equal(v.allies[id(wizard)].spent,1);
+  for(const npc of [fighter,wizard]){
+    assert.equal(v.allies[id(npc)].spent,3);
+    assert.ok(v.allies[id(npc)].hp*2>=npc.maxHp);
+  }
 });
 
 test("recruits carry only legal class costs and server records override stale first-entry costs",()=>{
@@ -415,7 +418,7 @@ import {setup as parseStart} from "../shared/rulesEngine/battle.ts";
 test("a 2014 recruit imports spent Hit Dice once by identity and never overwrites saved balances",()=>{
   const b=setup(fighter,wizard),f=id(fighter),w=id(wizard);
   b.frame.party[0].currentHp=4;
-  b.frame.party[1].currentHp=6;
+  b.frame.party[1].currentHp=wizard.maxHp-1;
   const first=entry(recruit(wizard,{spentDice:2}),recruit(fighter,{spentDice:20}));
   restoreParty(first,null,hero.level);
   const record=(prior,input)=>recordParty(b,prior,noDie,[],undefined,input.party);
@@ -813,4 +816,45 @@ test("recorded 2014 recruitment overrides the first client profile and retains p
   const preview={...entry(recruit(fighter)),rules:{edition:"2024"}};
   restoreParty(preview,saved,hero.level,roster);
   assert.deepEqual(preview.party.map(npc=>npc.id),[id(fighter)]);
+});
+
+test("Eldric recovers the best legal slot combination only once across combat and rehire",()=>{
+  const w=id(wizard);
+  const v={hp:10,spent:0,allies:{[w]:{hp:wizard.maxHp,spent:0,wind:false,used:{2:2,3:1}}}};
+  const events=restAllies(hero,v,false,"2014",noDie);
+  assert.deepEqual(v.allies[w].used,{3:1});
+  assert.match(events[0].message,/Arcane Recovery.*2, 2/);
+  const b=setup(wizard);
+  b.frame.party[0].currentHp=wizard.maxHp;
+  b.partyResources[w].used={3:1};
+  const updated=recordParty(b,v,noDie,[]);
+  const saved=recruitVitals(hero.level,JSON.parse(JSON.stringify(updated)),[wizard.id]);
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.deepEqual(saved.allies[w].used,{3:1});
+  restAllies(hero,saved,true,"2014",noDie);
+  assert.equal(saved.allies[w].arcaneRecoveryUsed,undefined);
+  saved.allies[w].used={3:1};
+  restAllies(hero,saved,false,"2014",noDie);
+  assert.deepEqual(saved.allies[w].used,{});
+});
+
+test("no automatic high-tier, unconscious or preview Arcane Recovery",()=>{
+  const mage=innParty(20).find(n=>n.class==="Wizard"),w=id(mage);
+  const ally={hp:mage.maxHp,spent:0,used:{6:1},wind:false};
+  const v={allies:{[w]:ally}};
+  const sheet={...hero,level:20};
+  restAllies(sheet,v,false,"2014",noDie);
+  assert.deepEqual(ally.used,{6:1});
+  assert.equal(ally.arcaneRecoveryUsed,undefined);
+  ally.used[1]=1;
+  ally.hp=1;
+  restAllies(sheet,v,false,"2024",()=>1);
+  assert.equal(ally.spent,1);
+  ally.hp=0;
+  ally.wakeHours=1;
+  ally.fallen={...stable};
+  restAllies(sheet,v,false,"2014",noDie);
+  assert.equal(ally.hp,1);
+  assert.deepEqual(ally.used,{1:1,6:1});
+  assert.equal(ally.arcaneRecoveryUsed,undefined);
 });

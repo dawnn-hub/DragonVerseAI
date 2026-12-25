@@ -4,7 +4,7 @@ import {Dialog,DialogContent,DialogTitle,DialogDescription} from "@/components/u
 import {Button} from "@/components/ui/button";
 import {hexDistance,type CombatPosition as Hex} from "@shared/combatAI";
 import {litOrInRange,forceCells,obscuredArea,obscureRadius,spread,traceCover,crossesWall} from "@shared/rulesEngine/cover";
-import {beasts,summonLabel,type Beast} from "@shared/rulesEngine/conjure";
+import {beasts,summonLabel,summonForm,summonTraits,type Beast} from "@shared/rulesEngine/conjure";
 import type {Battle,Command,ForceWall} from "@shared/rulesEngine/battle";
 
 type Ready=NonNullable<Battle["readyOptions"]>[number];
@@ -12,14 +12,13 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
   submit:(c:Extract<Command,{kind:"readySpell"}>)=>void}){
   const [index,pick]=useState(0);
   const [range,setRange]=useState(10);
-  const [afterAttack,arm]=useState(false);
+  const [response,arm]=useState<"entry"|"afterAttack"|"afterCast">("entry");
   const [healing,chooseHealing]=useState<"allyEntry"|"allyHit"|"auto">("allyEntry");
   const [open,toggle]=useState(false);
   const option=options[index]??options[0];
   if(!option)return null;
   const cure=option.spell==="cure wounds";
-  const attack=afterAttack&&!cure;
-  const trigger=cure?(option.hitOnly?"allyHit":healing==="auto"?undefined:healing):attack?"afterAttack":undefined;
+  const trigger=cure?(option.hitOnly?"allyHit":healing==="auto"?undefined:healing):response==="entry"?undefined:response;
   const distance=Math.min(option.range,range);
   return <>
     <Button size="sm" variant="outline" disabled={busy} onClick={()=>toggle(true)}>Ready spell · Action</Button>
@@ -27,7 +26,7 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
       <DialogTitle>Ready a spell</DialogTitle>
       <DialogDescription>{cure?(!trigger?"Automatically heal the first visible wounded companion entering reach.":
         trigger==="allyHit"?"Choose whether to heal a companion or mount within reach after a visible enemy's weapon attack costs them HP on its turn.":
-        "Choose whether to heal a visible wounded companion entering reach. Passing keeps your spell and reaction."):attack?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
+        "Choose whether to heal a visible wounded companion entering reach. Passing keeps your spell and reaction."):trigger==="afterCast"?"React after a visible enemy finishes casting a one-action spell in range. The enemy spell resolves first.":trigger==="afterAttack"?"React after a visible enemy makes a weapon attack on its turn within range.":"Cast now and use your reaction when a visible enemy enters the chosen range."}
         The spell expires at the start of your next turn. Losing concentration wastes the spell and its slot.</DialogDescription>
       {focus&&<p className="text-amber-500">This ends concentration on {focus}.</p>}
       <label>Spell and slot
@@ -42,9 +41,10 @@ export function ReadyMenu({options,busy,submit,focus}:{options:Ready[];busy:bool
           {!option.hitOnly&&<option value="auto">Auto-heal on entry</option>}
         </select>
       </label>:<label>Trigger
-        <select className="block bg-background border rounded w-full p-2" value={attack?"attack":"entry"} onChange={e=>arm(e.target.value==="attack")}>
+        <select className="block bg-background border rounded w-full p-2" value={response} onChange={e=>arm(e.target.value as typeof response)}>
           <option value="entry">Enemy enters range</option>
-          <option value="attack">After enemy weapon attack</option>
+          <option value="afterAttack">After enemy weapon attack</option>
+          <option value="afterCast">After enemy casts a one-action spell</option>
         </select>
       </label>}
       <label>Trigger distance in feet
@@ -94,6 +94,7 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
   const tile=sight?.rows[center.r-sight.r]?.[center.q-sight.q];
   // The server checks the entire pack at cast time. Screen the anchor here
   // against the same carried light, sight range and obstruction snapshots.
+  const profile=summon?summonForm(beast):undefined;
   const summonAnchor=(p:Hex)=>open(origin,p)&&litOrInRange(sight,origin,p);
   const legal=hexDistance(origin,center)<=range&&(!(blast||slow||summon)||(!sight||!!tile&&tile!=="#")&&
     (summon?summonAnchor(center)&&near.length===0:open(origin,center)));
@@ -118,6 +119,10 @@ export function ZoneAim({origin,initial,tokens,spell,moving,close,submit,busy,fo
         {summonLabel(id,tier)}
       </Button>)}
     </fieldset>}
+    {profile&&<p aria-live="polite" className="text-sm text-muted-foreground">
+      {profile.name} · AC {profile.armorClass} · {profile.hitPoints} base HP · {profile.speed.walk} ft · {summonTraits(profile).join(" · ")}
+      {profile.pounce&&<span className="block">After a straight 20 ft approach, a claw hit can knock the foe prone (DC {profile.pounce.dc} Strength) for a bonus bite.</span>}
+    </p>}
     {wall&&<fieldset disabled={busy} className="flex gap-3 flex-wrap items-center text-sm"><legend>Wall shape</legend>
       {(["sphere","dome","panels"] as const).map(form=><Button size="sm" key={form}
         aria-pressed={form===shape.shape} variant={form===shape.shape?"default":"outline"}

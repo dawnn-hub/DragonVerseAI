@@ -93,5 +93,16 @@ try{
   const returned=(await request(path,{...battleSetup(next.expedition),requestId:uuid()})).battle;
   assert.equal(returned.frame.party.find(a=>a.id===recruit).currentHp,5);
   assert.deepEqual(returned.partyResources[recruit].used,{2:1});
+  await request(path+"/"+returned.id,{revision:returned.revision,commandId:uuid(),command:{kind:"leave"}});
+  const camp={requestId:uuid(),long:false,edition:"2014"};
+  const [receipt,duplicate]=await Promise.all([request(root+"/rest",camp),request(root+"/rest",camp)]);
+  assert.deepEqual(receipt,duplicate);
+  const saved=(await request(root+"/recovery")).vitals.allies[recruit];
+  assert.deepEqual(saved,receipt.vitals.allies[recruit]);
+  assert.equal(saved.arcaneRecoveryUsed,true);
+  assert.deepEqual(saved.used,{});
+  assert.ok(saved.spent>=2);
+  assert.ok(saved.hp*2>=npc.maxHp||saved.spent===npc.level);
+  assert.ok(receipt.events.some(e=>e.message?.includes("Arcane Recovery")));
   console.log("Authoritative enrollment and expedition seeds survived retries, stale requests, rest, reload and dismissal.");
 }finally{await db.$client.end();}

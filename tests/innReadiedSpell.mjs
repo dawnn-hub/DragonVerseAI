@@ -758,3 +758,100 @@ test("entry pause saves only the unused companion path and cannot renew speed or
   assert.ok(copy.ready&&!copy.reacted);
   assert.deepEqual(pc.spells.slotsUsed,{1:1});
 });
+
+const afterCast=c=>command.parse({...c,trigger:"afterCast"});
+test("2014 Ready after casting resolves all darts and concentration before a replayable response",()=>{
+  for(const [shield,face,offer] of [[false,19,true],[false,1,false],[true,19,false]]){
+    const b=fixture("mage"),pc=caster();
+    b.spentReactions=["e"]; // The Mage can't Counterspell preparation.
+    act(b,afterCast(ready("Hold Person",2)),1,pc);
+    act(b,"end",1,pc);
+    act(b,"advance",1,pc);
+    assert.equal(b.counter.spell,"Magic Missile");
+    assert.ok(!b.opportunity);
+    act(b,{kind:"counter",tier:null,shield},face,pc);
+    assert.equal(b.frame.hp,shield?150:face===1?144:135);
+    assert.equal(!!b.opportunity,offer);
+    assert.equal(b.effects["mage:e:1"],1);
+    if(offer){
+      assert.equal(b.opportunity.afterCast,"Magic Missile");
+      const saved=JSON.parse(JSON.stringify(b)),sheet=structuredClone(pc);
+      const events=act(b,answered,1,pc);
+      assert.equal(b.frame.focus.spellName,"hold person");
+      assert.equal(b.frame.hp,135);
+      assert.equal(b.effects["mage:e:1"],1);
+      assert.deepEqual(act(saved,answered,1,sheet),events);
+      assert.equal(pc.spells.slotsUsed[2],1);
+      assert.throws(()=>act(b,answered,1,pc));
+    }
+    assert.equal(b.phase,"player");
+  }
+});
+
+test("Ready after casting requires a visible caster in range before and after spell resolution",()=>{
+  for(const [round,q,hidden,offer] of [[1,1,false,true],[1,2,false,false],[3,1,true,false],[4,1,false,false]]){
+    const b=fixture("mage");
+    b.round=round;
+    b.frame.enemies[0].position.q=q;
+    if(hidden)b.frame.enemies[0].conditions.push(status("invisibility","e"));
+    act(b,afterCast({kind:"ready"}));
+    act(b,"end");act(b,"advance");
+    assert.equal(!!b.opportunity,offer);
+    if(offer){
+      const hp=b.frame.hp;
+      assert.equal(countAttacks(act(b,answered)),1);
+      assert.equal(b.frame.hp,hp);
+    }
+    assert.equal(b.phase,"player");
+  }
+  const b=fixture("mage");
+  assert.throws(()=>act(b,afterCast(ready("Cure Wounds")),1,caster()));
+  b.rules.edition="2024";
+  assert.throws(()=>act(b,afterCast({kind:"ready"})));
+});
+
+test("Passing Counterspell permits a readied shot, passing Ready never replays the cast",()=>{
+  for(const tier of [null,3]){
+    const b=fixture("mage"),pc=caster();
+    pc.spells.known.push("Counterspell");
+    pc.inventory=[{name:"Longbow",type:"weapon",equipped:true},{name:"Arrows",type:"ammo",quantity:2}];
+    act(b,afterCast({kind:"ready",range:10}),1,pc);
+    act(b,"end",1,pc);act(b,"advance",1,pc);
+    act(b,{kind:"counter",tier},1,pc);
+    assert.equal(!!b.opportunity,tier===null);
+    if(tier===null){
+      assert.ok(b.opportunity.ranged);
+      act(b,ignored,1,pc);
+    }
+    assert.equal(b.frame.hp,tier===null?144:150);
+    assert.equal(b.phase,"player");
+    assert.equal(pc.inventory[1].quantity,2);
+    assert.equal(b.effects["mage:e:1"],1);
+  }
+});
+
+test("Ready after Fire Bolt survives a saved Shield decision but cannot spend the reaction twice",()=>{
+  for(const choice of ["pass","shield"]){
+    const b=fixture("mage"),pc=caster();
+    b.frame.enemies[0].position.q=2;
+    b.effects=Object.fromEntries([4,3,3,3,1].map((n,i)=>["mage:e:"+(i+1),n]));
+    pc.spells.known.push("Counterspell");
+    act(b,afterCast(ready("Magic Missile",1,15)),1,pc);
+    act(b,"end",1,pc);act(b,"advance",1,pc);
+    assert.equal(countAttacks(act(b,{kind:"counter",tier:null},6,pc)),1);
+    assert.equal(b.pending.attack,"Fire Bolt");
+    assert.ok(!b.opportunity);
+    const saved=JSON.parse(JSON.stringify(b));
+    assert.equal(countAttacks(act(saved,{kind:"react",choice},12,pc)),0);
+    if(choice==="pass"){
+      assert.equal(saved.opportunity.afterCast,"Fire Bolt");
+      assert.equal(saved.ready.completedCast,undefined);
+      act(saved,answered,1,pc);
+      assert.equal(saved.frame.enemies[0].currentHp,44);
+    }
+    assert.equal(saved.frame.hp,choice==="pass"?130:150);
+    assert.equal(saved.phase,"player");
+    assert.ok(!saved.opportunity&&!saved.ready);
+    assert.equal(pc.spells.slotsUsed[1],1);
+  }
+});

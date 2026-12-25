@@ -151,6 +151,11 @@ function finishCast(b:Battle,hero:Character,a:Actor,p:NonNullable<Battle["counte
   // risk. Shield and Uncanny Dodge remain available after a successful hit.
   const targetHP=p.target===mountId?b.mount?.hp:ally?.currentHp??b.frame.hp;
   const stopped=!blocked&&(p.tier>0||(targetHP??0)<=20)&&companionCounter(b,hero,r,a,p.spell,p.tier);
+  // Ready follows a perceived, completed action spell. Carry the event
+  // through damage, concentration saves and any intervening defenses.
+  if(!stopped&&p.spell!=="Misty Step"&&b.rules.edition==="2014"&&b.ready?.trigger==="afterCast"&&
+    playerCanReact(b)&&sees(b,observer(b),a))
+    b.ready.completedCast={caster:a.id,spell:p.spell};
   if(stopped||p.spell!=="Fire Bolt"&&p.spell!=="Shocking Grasp")reveal(b,a,hero.id,false);
   if(!stopped)applyEnemySpell(b,hero,a,p.cube?{...p,center:p.cube}:p,r);
   if(p.spell==="Misty Step")afterStep(b,hero,a,r);
@@ -254,12 +259,13 @@ export function resolveCounter(b:Battle,hero:Character,tier:number|null,r:Engine
   if(shield||tier!==null){
     hero.spells=consumeBudget(hero,shield?p.shield!:tier!,b.rules.edition);
     b.reacted=true;
-    // 2014 permits a reaction while casting on one's own turn. Inn AI
-    // conserves this defense for protective spells at half health or less.
+    // 2014 Sage Advice, Casting Time. A Mage may react during its own
+    // cast. At half HP or below, defend personal wards and missile volleys.
     // Check sight before the player's reaction ends ordinary Invisibility.
-    const protect=tier!==null&&(p.spell==="Mage Armor"||p.spell==="Greater Invisibility")&&
+    // Only a newly cast Shield creates a trigger, never a preexisting ward.
+    const protect=(p.spell==="Mage Armor"||p.spell==="Greater Invisibility"||p.spell==="Magic Missile")&&
       2*a.currentHp<=b.monsters.find(m=>m.id===a.id)!.maxHp&&
-      mageCounter(b,hero,r,a,observer(b),"Counterspell",tier);
+      mageCounter(b,hero,r,a,observer(b),shield?"Shield":"Counterspell",shield?p.shield!:tier!);
     reveal(b,b.frame,hero.id,false);
     breakHiding(b);
     if(protect){
